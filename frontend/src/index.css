@@ -77,6 +77,11 @@
     --kind-groceries: #008a17;
     --kind-insurance: #6a4ce2;
     --kind-other: #ec4647;
+    /* Years laid over each other: any two can be told apart, with color blindness too. A fifth wouldn't fit. */
+    --compare-1: #219761;
+    --compare-2: #388cf0;
+    --compare-3: #97400d;
+    --compare-4: #9012a8;
 }
 
 .dark {
@@ -111,6 +116,10 @@
     --kind-groceries: #0aac23;
     --kind-insurance: #9887ef;
     --kind-other: #eb6263;
+    --compare-1: #1fb870;
+    --compare-2: #5b9df0;
+    --compare-3: #bd4d00;
+    --compare-4: #c91b86;
 }
 
 @layer base {

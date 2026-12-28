@@ -151,6 +151,58 @@ export function YearsChart({ years, currency }: { years: { year: number; months:
   )
 }
 
+export type OverlayYear = { year: number; months: (number | null)[]; color: string }
+
+/** Whole years as equals, the first one a little heavier. Gaps are bridged, since some bills come quarterly. */
+export function OverlayChart({ years, currency }: { years: OverlayYear[]; currency: string }) {
+  const data = Array.from({ length: 12 }, (_, i) => ({
+    month: `2026-${String(i + 1).padStart(2, "0")}`,
+    ...Object.fromEntries(years.map((y) => [`y${y.year}`, y.months[i]])),
+  }))
+  return (
+    <ChartContainer config={{}} className="aspect-auto h-72 w-full">
+      <LineChart data={data} margin={{ left: 0, right: 8, top: 8 }} accessibilityLayer>
+        <CartesianGrid vertical={false} strokeOpacity={0.6} />
+        <XAxis dataKey="month" {...TICK} minTickGap={8} tickFormatter={(m: string) => monthName(m)} />
+        <YAxis {...TICK} width={52} tickFormatter={(v: number) => `${currency}${compact(v)}`} />
+        <ChartTooltip
+          content={({ active, payload, label }) => {
+            if (!active || !payload?.length) return null
+            const i = Number(String(label).slice(5)) - 1
+            const [first, second] = years.map((y) => y.months[i])
+            // with two years there's one obvious change to show; with more, the table below has them
+            const change = years.length === 2 && first != null && second ? formatChange(first, second) : null
+            return (
+              <Tip
+                title={monthName(String(label), "long")}
+                rows={[
+                  ...years.flatMap((y) => {
+                    const value = y.months[i]
+                    return value == null ? [] : [{ label: String(y.year), value: formatMoney(value, currency), color: y.color }]
+                  }),
+                  ...(change ? [{ label: "Change", value: change }] : []),
+                ]}
+              />
+            )
+          }}
+        />
+        {[...years].reverse().map((y) => (
+          <Line
+            key={y.year}
+            type="monotone"
+            dataKey={`y${y.year}`}
+            stroke={y.color}
+            strokeWidth={y === years[0] ? 3 : 2}
+            dot={{ r: 3, fill: y.color, stroke: "var(--card)", strokeWidth: 1 }}
+            connectNulls
+            isAnimationActive={false}
+          />
+        ))}
+      </LineChart>
+    </ChartContainer>
+  )
+}
+
 export type UsageBar = { month: string; now: number | null; before: number | null; estimated: boolean; bill: number | null }
 
 export function UsageChart({ rows, year, unit, kind, currency }: { rows: UsageBar[]; year: number; unit: string; kind: Kind; currency: string }) {

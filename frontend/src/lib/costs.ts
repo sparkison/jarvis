@@ -133,3 +133,65 @@ export function spentPerTier(usage: UsageMonth[], plans: Plan[], current: Plan):
   }
   return totals.map((t) => sum([t]))
 }
+
+/** How far the bills have come: the latest month with any, and the latest with all of them. A month still waiting
+ *  for bills would pull averages and trends down. Null without bills. */
+export function lastMonths(data: Overview, services: Service[]) {
+  const ids = new Set(services.map((s) => s.id))
+  const latest = data.bills.filter((b) => ids.has(b.service_id) && b.month <= data.today.slice(0, 7)).map((b) => b.month).sort().at(-1)
+  if (!latest) return null
+  const problems = insights({ ...data, services })
+  const waiting = problems.filter((p) => p.missing?.includes(latest)).map((p) => p.service)
+  return { latest, complete: waiting.length ? addMonths(latest, -1) : latest, waiting, problems }
+}
+
+// --- a year against the one before it ---------------------------------------------------
+export type Against = {
+  now: number
+  before: number
+  up: YearComparison | null
+  down: YearComparison | null
+  /** Billed in only one of the two years, so left out of the sums */
+  skipped: Service[]
+}
+
+/** Only services billed in both years count, each for the same months. Null when there are none. */
+export function againstYearBefore(bills: Bill[], services: Service[], year: number, last: string): Against | null {
+  const compared = compareYears(bills, services, year, last).filter((c) => c.before)
+  if (!compared.length) return null
+  const diff = (c: YearComparison) => c.now - c.before
+  const sorted = [...compared].sort((a, b) => diff(b) - diff(a))
+  const both = new Set(compared.map((c) => c.service.id))
+  const billed = new Set(bills.filter((b) => b.month <= last && [year, year - 1].includes(Number(b.month.slice(0, 4)))).map((b) => b.service_id))
+  return {
+    now: sum(compared.map((c) => c.now)),
+    before: sum(compared.map((c) => c.before)),
+    up: diff(sorted[0]) >= 1 ? sorted[0] : null,
+    down: diff(sorted.at(-1)!) <= -1 ? sorted.at(-1)! : null,
+    skipped: services.filter((s) => billed.has(s.id) && !both.has(s.id)),
+  }
+}
+
+// --- years laid over each other ---------------------------------------------------------
+/** Monthly totals of the wanted years, up to the last month with all its bills.
+ *  `years`: all that could be picked. `end`: how many months every wanted year has, so totals are over the same ones.
+ *  `missing`: services some of the wanted years have no bills for. */
+export function overlayYears(data: Overview, services: Service[], wanted: number[]) {
+  const complete = lastMonths(data, services)?.complete ?? ""
+  const ids = new Set(services.map((s) => s.id))
+  const bills = data.bills.filter((b) => ids.has(b.service_id) && b.month <= complete)
+  const yearOf = (b: Bill) => Number(b.month.slice(0, 4))
+  const years = [...new Set(bills.map(yearOf))].sort((a, b) => b - a)
+  const shown = years.filter((y) => wanted.includes(y))
+  const months = new Map(shown.map((y) => {
+    const row: (number | null)[] = Array(12).fill(null)
+    for (const b of bills) if (yearOf(b) === y) row[Number(b.month.slice(5)) - 1] = sum([row[Number(b.month.slice(5)) - 1] ?? 0, b.amount])
+    return [y, row]
+  }))
+  const missing = services.flatMap((s) => {
+    const has = new Set(bills.filter((b) => b.service_id === s.id).map(yearOf))
+    const without = shown.filter((y) => !has.has(y))
+    return without.length && without.length < shown.length ? [{ name: s.name, years: without }] : []
+  })
+  return { years, end: shown.includes(Number(complete.slice(0, 4))) ? Number(complete.slice(5)) : 12, months, missing }
+}

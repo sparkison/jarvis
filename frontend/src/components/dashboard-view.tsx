@@ -1,17 +1,17 @@
-import { CalendarDays, CircleAlert, Droplets, Gauge, Info, type LucideIcon, TrendingUp, Wallet } from "lucide-react"
-import { type ReactNode, useMemo, useState } from "react"
+import { CalendarDays, CircleAlert, Droplets, Gauge, Info, TrendingUp, Wallet } from "lucide-react"
+import { useMemo, useState } from "react"
 
 import type { BillTarget } from "@/components/bill-dialog"
 import { CostChart, YearsChart } from "@/components/charts"
 import { KindIcon } from "@/components/kind-icon"
+import { Stat } from "@/components/stat"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import type { Overview } from "@/lib/api"
-import { addMonths, compareYears, insights, monthsUpTo, sum, totalsByMonth } from "@/lib/costs"
+import { compareYears, lastMonths, monthsUpTo, sum, totalsByMonth } from "@/lib/costs"
 import { formatChange, formatDay, formatMoney, formatMonth, formatUsage, monthName } from "@/lib/format"
-import { cn } from "@/lib/utils"
 
 export function DashboardView({
   data,
@@ -28,16 +28,14 @@ export function DashboardView({
     const services = data.services.filter((s) => scope === "all" || s.utility)
     const ids = new Set(services.map((s) => s.id))
     const bills = data.bills.filter((b) => ids.has(b.service_id))
-    const latest = bills.map((b) => b.month).filter((m) => m <= data.today.slice(0, 7)).sort().at(-1)
-    if (!latest) return null
+    const progress = lastMonths(data, services)
+    if (!progress) return null
+    const { latest, complete, problems } = progress
     const year = Number(latest.slice(0, 4))
     const first = Number(bills[0].month.slice(0, 4))
     const all = new Map(totalsByMonth(bills, services, monthsUpTo(latest, (year - first + 1) * 12)).map((r) => [r.month, r.total]))
     const recent = totalsByMonth(bills, services, monthsUpTo(latest, 12))
-    const problems = insights({ ...data, services })
-    const waiting = problems.filter((p) => p.missing?.includes(latest)).map((p) => p.service.name.toLowerCase())
-    // a month still waiting for bills would pull averages and trends down
-    const complete = waiting.length ? addMonths(latest, -1) : latest
+    const waiting = progress.waiting.map((s) => s.name.toLowerCase())
     const average = totalsByMonth(bills, services, monthsUpTo(complete, 12)).filter((r) => r.total)
     return {
       latest, year, recent, problems, waiting, complete,
@@ -227,25 +225,5 @@ export function DashboardView({
         </Card>
       </div>
     </div>
-  )
-}
-
-function Stat({ icon: Icon, label, value, detail, onClick }: { icon: LucideIcon; label: string; value: string; detail: ReactNode; onClick?: () => void }) {
-  const Tag = onClick ? "button" : "div"
-  return (
-    <Tag
-      type={onClick && "button"}
-      onClick={onClick}
-      className={cn(
-        "flex flex-col gap-2 rounded-xl bg-card p-4 text-left ring-1 ring-foreground/10 outline-none",
-        onClick && "transition-colors hover:bg-muted/50 focus-visible:ring-3 focus-visible:ring-ring/50",
-      )}
-    >
-      <span className="flex items-center gap-2 text-xs text-muted-foreground sm:text-sm">
-        <Icon className="size-4 shrink-0" /> {label}
-      </span>
-      <span className="text-2xl font-semibold">{value}</span>
-      <span className="text-xs text-muted-foreground">{detail}</span>
-    </Tag>
   )
 }

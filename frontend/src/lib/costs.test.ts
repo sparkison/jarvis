@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest"
 
 import type { Bill, Overview, Plan, Service } from "@/lib/api"
-import { addMonths, compareYears, costOf, insights, monthsUpTo, planFor, spentPerTier, tierCosts, totalsByMonth } from "@/lib/costs"
+import { addMonths, againstYearBefore, compareYears, costOf, insights, monthsUpTo, overlayYears, planFor, spentPerTier, tierCosts, totalsByMonth } from "@/lib/costs"
 
 const service = (id: number, kind: Service["kind"], extra: Partial<Service> = {}): Service => ({
   id, kind, name: kind, provider: "", unit: "", lag: 0, utility: true, active: true, ...extra,
@@ -80,5 +80,33 @@ describe("insights", () => {
   })
   it("ignores hidden services", () => {
     expect(ids(overview([service(1, "internet", { active: false })], monthly(1, "2025-01", 5)))).toEqual([])
+  })
+})
+
+describe("years against each other", () => {
+  const services = [service(1, "gas"), service(2, "water"), service(3, "internet")]
+  const months = (id: number, year: number, count: number, amount: number) =>
+    Array.from({ length: count }, (_, i) => bill(id, addMonths(`${year}-01`, i), amount))
+  const bills = [...months(1, 2025, 12, 50), ...months(1, 2026, 6, 40), ...months(2, 2025, 12, 100), ...months(2, 2026, 5, 130), ...months(3, 2025, 12, 70)]
+  const data: Overview = { today: "2026-06-15", currency: "$", services, bills, plans: [], readings: [], daily: [], notes: {}, metered: {} }
+
+  it("counts only what both years have", () => {
+    const result = againstYearBefore(bills, services, 2026, "2026-06")!
+    expect(result).toMatchObject({ now: 240 + 650, before: 300 + 500 })
+    expect([result.up?.service.id, result.down?.service.id, result.skipped.map((s) => s.id)]).toEqual([2, 1, [3]])
+  })
+  it("has nothing to say about a first year, or bills entered ahead", () => {
+    expect(againstYearBefore(bills, services, 2025, "2026-06")).toBeNull()
+    expect(againstYearBefore([...bills, bill(1, "2027-01", 9)], services, 2027, "2026-06")).toBeNull()
+  })
+  it("overlays stop where the newest year is complete", () => {
+    const all = overlayYears(data, services.slice(0, 2), [2026, 2025])
+    expect([all.years, all.end]).toEqual([[2026, 2025], 5]) // June still waits for water
+    expect(all.months.get(2026)).toEqual([170, 170, 170, 170, 170, ...Array(7).fill(null)])
+    expect(all.months.get(2025)![11]).toBe(150)
+    expect(overlayYears(data, services, [2025]).end).toBe(12)
+  })
+  it("tells which services a year lacks", () => {
+    expect(overlayYears(data, services, [2026, 2025]).missing).toEqual([{ name: "internet", years: [2026] }])
   })
 })
