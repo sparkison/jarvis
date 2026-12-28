@@ -59,7 +59,7 @@ describe("totals", () => {
 
 describe("insights", () => {
   const overview = (services: Service[], bills: Bill[]): Overview => ({
-    today: "2026-06-15", currency: "$", services, bills, plans: [], readings: [], daily: [], notes: {}, metered: {},
+    today: "2026-06-15", currency: "$", household: { id: 1, name: "Home", description: "", currency: "$", place: null }, services, bills, plans: [], readings: [], daily: [], notes: {}, metered: {},
   })
   const ids = (o: Overview) => insights(o).map((i) => i.id)
   const monthly = (id: number, from: string, count: number, amount = 50) =>
@@ -88,7 +88,7 @@ describe("years against each other", () => {
   const months = (id: number, year: number, count: number, amount: number) =>
     Array.from({ length: count }, (_, i) => bill(id, addMonths(`${year}-01`, i), amount))
   const bills = [...months(1, 2025, 12, 50), ...months(1, 2026, 6, 40), ...months(2, 2025, 12, 100), ...months(2, 2026, 5, 130), ...months(3, 2025, 12, 70)]
-  const data: Overview = { today: "2026-06-15", currency: "$", services, bills, plans: [], readings: [], daily: [], notes: {}, metered: {} }
+  const data: Overview = { today: "2026-06-15", currency: "$", household: { id: 1, name: "Home", description: "", currency: "$", place: null }, services, bills, plans: [], readings: [], daily: [], notes: {}, metered: {} }
 
   it("counts only what both years have", () => {
     const result = againstYearBefore(bills, services, 2026, "2026-06")!

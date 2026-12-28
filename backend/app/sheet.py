@@ -170,14 +170,14 @@ def match_plans(cycles: list[dict], bills: dict[str, float], usage: dict[str, fl
 
 
 # --- saving ----------------------------------------------------------------------------
-def save(db: Database, tabs: list[tuple[str, list[list[str]]]]) -> dict:
+def save(db: Database, household: int, tabs: list[tuple[str, list[list[str]]]]) -> dict:
     """Adds what's missing here. Where both have a value Jarvis keeps its own, and says where the sheet differs."""
     years = {t: y for t, rows in tabs if (y := parse_year(t, rows))}
     cycles = sorted((c for t, rows in tabs if (c := parse_cycle(t, rows))), key=lambda c: c["month"])
     if not years and not cycles:
         raise SheetError("No tabs Jarvis understands: expected yearly tabs of bills or monthly tabs of meter readings")
     with db.transaction():
-        return {**_save_years(db, years), **_save_cycles(db, cycles)}
+        return {**_save_years(db, household, years), **_save_cycles(db, household, cycles)}
 
 
 def _add(db: Database, table: str, service: int, month: str, amount: float) -> bool:
@@ -187,12 +187,12 @@ def _add(db: Database, table: str, service: int, month: str, amount: float) -> b
     ))
 
 
-def _save_years(db: Database, years: dict[str, dict]) -> dict:
+def _save_years(db: Database, household: int, years: dict[str, dict]) -> dict:
     ids: dict[str, int] = {}
     for title in sorted(years, reverse=True):  # the newest tab names the provider
         for row in years[title]["bills"] + years[title]["usage"]:
             if row["column"] not in ids:
-                ids[row["column"]] = _service_for(db, row["column"])
+                ids[row["column"]] = _service_for(db, household, row["column"])
     count = {"bills": 0, "usage": 0}
     kept = []
     for year in years.values():
@@ -203,34 +203,39 @@ def _save_years(db: Database, years: dict[str, dict]) -> dict:
                 continue
             here = db.one("SELECT amount FROM bills WHERE service_id = ? AND month = ?", (service, row["month"]))
             if abs(here["amount"] - row["amount"]) >= 0.005:
-                kept.append({"service_id": service, "month": row["month"],
+                kept.append({"service": row["column"], "month": row["month"],
                              "amount": here["amount"], "sheet": row["amount"]})
         for row in year["usage"]:
             count["usage"] += _add(db, "usage", ids[row["column"]], row["month"], row["amount"])
         for month, text in year["notes"].items():
-            db.execute("INSERT OR IGNORE INTO notes (month, text) VALUES (?, ?)", (month, text))
+            db.execute("INSERT OR IGNORE INTO notes VALUES (?, ?, ?)", (household, month, text))
     return {**count, "kept": sorted(kept, key=lambda k: k["month"], reverse=True)}
 
 
-def _service_for(db: Database, column: str) -> int:
+def _service_for(db: Database, household: int, column: str) -> int:
     kind = kinds.guess(column)
+
+    def add(**details: str) -> int:
+        return db.insert("services", {**kinds.new_service(kind, **details), "household_id": household})
+
     if kind == "other":
-        found = db.one("SELECT * FROM services WHERE name = ? COLLATE NOCASE", (column,))
-        return found["id"] if found else db.insert("services", kinds.new_service(kind, name=column))
+        found = db.one("SELECT * FROM services WHERE household_id = ? AND name = ? COLLATE NOCASE", (household, column))
+        return found["id"] if found else add(name=column)
     # a column titled with what it is ("Water") rather than who bills it says nothing about the provider
     provider = "" if column.lower() == kinds.KINDS[kind][0].lower() else column
-    found = db.one("SELECT * FROM services WHERE kind = ? ORDER BY active DESC, id", (kind,))
+    found = db.one("SELECT * FROM services WHERE household_id = ? AND kind = ? ORDER BY active DESC, id",
+                   (household, kind))
     if not found:
-        return db.insert("services", kinds.new_service(kind, provider=provider))
+        return add(provider=provider)
     if provider and not found["provider"]:
         db.update("services", found["id"], {"provider": provider})
     return found["id"]
 
 
-def _save_cycles(db: Database, cycles: list[dict]) -> dict:
+def _save_cycles(db: Database, household: int, cycles: list[dict]) -> dict:
     if not cycles:
         return {"readings": 0, "plans": 0}
-    service = _service_for(db, "Water")
+    service = _service_for(db, household, "Water")
     count = 0
     for i, cycle in enumerate(cycles):
         for n, r in enumerate(cycle["readings"]):

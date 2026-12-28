@@ -1,7 +1,7 @@
 import { Gauge, LayoutDashboard, Lock, Moon, ReceiptText, Settings, Sun } from "lucide-react"
 import { useTheme } from "next-themes"
 import { Tabs as TabsPrimitive } from "radix-ui"
-import { useEffect, useState } from "react"
+import { Fragment, useEffect, useState } from "react"
 
 import { BillDialog, type BillTarget } from "@/components/bill-dialog"
 import { BillsView } from "@/components/bills-view"
@@ -9,11 +9,12 @@ import { DashboardView } from "@/components/dashboard-view"
 import { Footer } from "@/components/footer"
 import { SettingsView } from "@/components/settings-view"
 import { Button } from "@/components/ui/button"
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { UnlockForm } from "@/components/unlock-form"
 import { UsageView } from "@/components/usage-view"
-import { useAuth, useOverview } from "@/hooks/use-data"
+import { useAuth, useHouseholds, useOverview } from "@/hooks/use-data"
 
 const TABS = [
   { id: "dashboard", label: "Dashboard", icon: LayoutDashboard },
@@ -37,11 +38,26 @@ function useHashTab(): [Tab, (t: Tab) => void] {
   return [tab, (t) => (location.hash = t)]
 }
 
+/** Which household this browser shows; null for the first one. */
+function useHousehold(): [number | null, (id: number | null) => void] {
+  const [id, setId] = useState(() => Number(localStorage.getItem("household")) || null)
+  return [
+    id,
+    (next) => {
+      if (next) localStorage.setItem("household", String(next))
+      else localStorage.removeItem("household")
+      setId(next)
+    },
+  ]
+}
+
 export default function App() {
   const [tab, setTab] = useHashTab()
   const [bill, setBill] = useState<BillTarget | null>(null)
   const { data: auth } = useAuth()
-  const { data, error } = useOverview()
+  const [household, setHousehold] = useHousehold()
+  const { data, error } = useOverview(household)
+  const { data: households = [] } = useHouseholds()
   const { resolvedTheme, setTheme } = useTheme()
   const locked = !!auth?.required && !auth.authenticated
   const iconFor = (id: Tab, icon: typeof Settings) => (id === "settings" && locked ? Lock : icon)
@@ -61,7 +77,7 @@ export default function App() {
     <Tabs value={tab} onValueChange={(v) => setTab(v as Tab)} className="min-h-svh gap-0">
       <header className="sticky top-0 z-20 border-b bg-background/80 pt-[env(safe-area-inset-top)] backdrop-blur">
         <div className="mx-auto flex h-14 max-w-screen-xl items-center gap-6 px-4">
-          <div className="flex flex-1">
+          <div className="flex min-w-0 flex-1 items-center gap-3">
             <a
               href="#dashboard"
               aria-label="Jarvis: go to the dashboard"
@@ -69,6 +85,20 @@ export default function App() {
             >
               <img src="/favicon.svg" alt="" className="size-7" /> Jarvis
             </a>
+            {households.length > 1 && (
+              <Select value={String(data?.household.id ?? household ?? households[0].id)} onValueChange={(v) => setHousehold(Number(v))}>
+                <SelectTrigger size="sm" aria-label="Household" className="max-w-48 min-w-0">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {households.map((h) => (
+                    <SelectItem key={h.id} value={String(h.id)}>
+                      {h.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            )}
           </div>
           <TabsList className="hidden md:inline-flex">
             {TABS.map(({ id, label, icon }) => {
@@ -80,7 +110,7 @@ export default function App() {
               )
             })}
           </TabsList>
-          <div className="flex flex-1 justify-end">
+          <div className="flex justify-end md:flex-1">
             <Button variant="ghost" size="icon" aria-label="Toggle theme" onClick={() => setTheme(resolvedTheme === "dark" ? "light" : "dark")}>
               {resolvedTheme === "dark" ? <Sun /> : <Moon />}
             </Button>
@@ -90,7 +120,8 @@ export default function App() {
 
       <main className="mx-auto w-full max-w-screen-xl px-3 py-4 sm:px-4 sm:py-6">
         {data ? (
-          <>
+          // keyed, so a year or service picked in one household doesn't carry over to the next
+          <Fragment key={data.household.id}>
             <TabsContent value="dashboard">
               <DashboardView data={data} onAdd={setBill} onNavigate={setTab} />
             </TabsContent>
@@ -101,10 +132,10 @@ export default function App() {
               <UsageView data={data} />
             </TabsContent>
             <TabsContent value="settings">
-              <SettingsView data={data} />
+              <SettingsView data={data} onSwitch={setHousehold} />
             </TabsContent>
             <BillDialog data={data} target={bill} onClose={() => setBill(null)} />
-          </>
+          </Fragment>
         ) : error ? (
           <p role="alert" className="p-12 text-center text-muted-foreground">
             Couldn’t load the dashboard: {error.message}

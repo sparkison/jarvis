@@ -71,7 +71,9 @@ Date,Current Reading,,,Fees,Price,Projected Cost
 
 @pytest.fixture
 def db(tmp_path):
-    return Database(tmp_path / "test.db")
+    db = Database(tmp_path / "test.db")
+    db.insert("households", {"name": "Home"})
+    return db
 
 
 TABS = [
@@ -82,7 +84,7 @@ TABS = [
 
 
 def test_bills_confirm_rates_and_how_late_the_bill_comes(db):
-    sheet.save(db, TABS)
+    sheet.save(db, 1, TABS)
     water = db.one("SELECT * FROM services WHERE kind = 'water'")
     assert water["lag"] == 1
     plans = db.plans(water["id"])
@@ -91,47 +93,60 @@ def test_bills_confirm_rates_and_how_late_the_bill_comes(db):
 
 def test_rates_that_contradict_the_bills_are_left_out(db):
     wrong = ("Feb 2026", cycle("2/1/2026", "3/1/2026", 96, 100, rate="99"))
-    sheet.save(db, [TABS[0], wrong, TABS[2]])
+    sheet.save(db, 1, [TABS[0], wrong, TABS[2]])
     assert all(t["rate"] != 99 for p in db.plans() for t in p["tiers"])
 
 
 def test_importing_again_keeps_changes_made_here(db):
-    sheet.save(db, TABS)
+    sheet.save(db, 1, TABS)
     count = len(db.query("SELECT * FROM bills"))
     db.execute("UPDATE bills SET amount = 1, source = 'manual' WHERE month = '2026-01'")
-    sheet.save(db, TABS)
+    sheet.save(db, 1, TABS)
     assert {b["amount"] for b in db.query("SELECT * FROM bills WHERE month = '2026-01'")} == {1}
     assert len(db.query("SELECT * FROM bills")) == count
 
 
 def test_importing_again_only_adds_what_is_missing(db):
-    first = sheet.save(db, TABS)
+    first = sheet.save(db, 1, TABS)
     assert first["kept"] == []
     tables = ("bills", "usage", "readings", "plans", "services")
     before = {t: db.query(f"SELECT * FROM {t} ORDER BY 1, 2") for t in tables}
-    again = sheet.save(db, TABS)
+    again = sheet.save(db, 1, TABS)
     assert again == {"bills": 0, "usage": 0, "readings": 0, "plans": 0, "kept": []}
     changed = [("2026", [[c.replace("$150.00", "$155.00") for c in r] for r in YEAR])]  # and the cycle tabs are gone
-    result = sheet.save(db, changed)
+    result = sheet.save(db, 1, changed)
     assert [(k["month"], k["amount"], k["sheet"]) for k in result["kept"]] == [("2026-01", 150, 155)]
     for table, rows_before in before.items():
         assert db.query(f"SELECT * FROM {table} ORDER BY 1, 2") == rows_before
 
 
 def test_the_next_tab_closes_the_cycle_before_it(db):
-    sheet.save(db, TABS[:2])
-    result = sheet.save(db, TABS)
+    sheet.save(db, 1, TABS[:2])
+    result = sheet.save(db, 1, TABS)
     assert (result["readings"], result["plans"]) == (1, 0)
     assert [r["cycle_start"] for r in db.query("SELECT * FROM readings ORDER BY date")] == [1, 1, 0]
 
 
 def test_a_delay_set_by_hand_survives_an_import(db):
-    sheet.save(db, TABS)
+    sheet.save(db, 1, TABS)
     db.execute("UPDATE services SET lag = 0 WHERE kind = 'water'")
-    sheet.save(db, TABS)
+    sheet.save(db, 1, TABS)
     assert db.one("SELECT lag FROM services WHERE kind = 'water'")["lag"] == 0
 
 
 def test_unrelated_sheet(db):
     with pytest.raises(sheet.SheetError):
-        sheet.save(db, [("Sheet1", [["a", "b"]])])
+        sheet.save(db, 1, [("Sheet1", [["a", "b"]])])
+
+
+def test_each_household_gets_its_own_copy(db):
+    sheet.save(db, 1, TABS)
+    other = db.insert("households", {"name": "Cabin"})
+    first = db.query("SELECT * FROM bills")
+    result = sheet.save(db, other, TABS)
+    assert result["bills"] == len(first) and result["kept"] == []
+    assert db.query("SELECT * FROM bills WHERE id <= ?", (len(first),)) == first
+    assert [n["household_id"] for n in db.query("SELECT * FROM notes")] == [1, other]
+    names = [db.query("SELECT name, provider, lag FROM services WHERE household_id = ? ORDER BY id", (h,))
+             for h in (1, other)]
+    assert names[0] == names[1]

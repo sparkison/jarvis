@@ -7,13 +7,11 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
-SCHEMA = """
-CREATE TABLE IF NOT EXISTS settings (
-  key   TEXT PRIMARY KEY,
-  value TEXT NOT NULL
-);
-CREATE TABLE IF NOT EXISTS services (
+# These two are also built by the migration, under the name it needs
+SERVICES = """
+CREATE TABLE IF NOT EXISTS {name} (
   id       INTEGER PRIMARY KEY,
+  household_id INTEGER NOT NULL REFERENCES households (id) ON DELETE CASCADE,
   name     TEXT NOT NULL,
   kind     TEXT NOT NULL,              -- decides icon and color; see kinds.py
   provider TEXT NOT NULL DEFAULT '',
@@ -21,6 +19,30 @@ CREATE TABLE IF NOT EXISTS services (
   lag      INTEGER NOT NULL DEFAULT 0, -- months from using it to the bill
   utility  INTEGER NOT NULL DEFAULT 1, -- 0: a household cost such as groceries
   active   INTEGER NOT NULL DEFAULT 1
+);
+"""
+NOTES = """
+CREATE TABLE IF NOT EXISTS notes (
+  household_id INTEGER NOT NULL REFERENCES households (id) ON DELETE CASCADE,
+  month        TEXT NOT NULL,
+  text         TEXT NOT NULL,
+  PRIMARY KEY (household_id, month)
+);
+"""
+HOUSEHOLDS = """
+CREATE TABLE IF NOT EXISTS households (
+  id          INTEGER PRIMARY KEY,
+  name        TEXT NOT NULL,
+  description TEXT NOT NULL DEFAULT '',
+  currency    TEXT NOT NULL DEFAULT '$',
+  place       TEXT,                    -- JSON, the town its weather is for; see weather.py
+  sheets      TEXT NOT NULL DEFAULT '[]' -- JSON, links last imported from
+);
+"""
+SCHEMA = HOUSEHOLDS + SERVICES.format(name="services") + NOTES + """
+CREATE TABLE IF NOT EXISTS settings (
+  key   TEXT PRIMARY KEY,
+  value TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS bills (
   id           INTEGER PRIMARY KEY,
@@ -65,10 +87,6 @@ CREATE TABLE IF NOT EXISTS plans (
   source     TEXT NOT NULL,
   UNIQUE (service_id, starts)
 );
-CREATE TABLE IF NOT EXISTS notes (
-  month TEXT PRIMARY KEY,
-  text  TEXT NOT NULL
-);
 """
 
 
@@ -81,8 +99,43 @@ class Database:
         self._depth = 0
         with self._lock:
             self._conn.execute("PRAGMA journal_mode=WAL")
+            self._add_households(path)
             self._conn.execute("PRAGMA foreign_keys=ON")
             self._conn.executescript(SCHEMA)
+
+    def _add_households(self, path: Path) -> None:
+        """Databases from before there were several households: everything in them belongs to the first."""
+        columns = {c["name"] for c in self.query("PRAGMA table_info(services)")}
+        if not columns or "household_id" in columns:
+            return
+        backup = path.with_name(f"{path.stem}-before-households.db")
+        if not backup.exists():
+            self.execute("VACUUM INTO ?", (str(backup),))
+        old = ", ".join(sorted(columns))
+        # foreign keys are still off here, so replacing services leaves the rows that point to it alone
+        self._conn.execute("PRAGMA foreign_keys=OFF")
+        try:
+            self._conn.executescript(f"""
+                BEGIN IMMEDIATE;
+                {HOUSEHOLDS}
+                INSERT INTO households (id, name, currency, sheets) VALUES (1, 'Home',
+                  COALESCE((SELECT json_extract(value, '$') FROM settings WHERE key = 'currency'), '$'),
+                  COALESCE((SELECT value FROM settings WHERE key = 'sheets'), '[]'));
+                DELETE FROM settings WHERE key IN ('currency', 'sheets');
+                {SERVICES.format(name="services_new")}
+                INSERT INTO services_new (household_id, {old}) SELECT 1, {old} FROM services;
+                DROP TABLE services;
+                ALTER TABLE services_new RENAME TO services;
+                ALTER TABLE notes RENAME TO notes_old;
+                {NOTES}
+                INSERT INTO notes SELECT 1, month, text FROM notes_old;
+                DROP TABLE notes_old;
+                COMMIT;
+            """)
+        except sqlite3.Error:
+            if self._conn.in_transaction:
+                self._conn.execute("ROLLBACK")
+            raise
 
     @contextmanager
     def transaction(self) -> Iterator[None]:
@@ -137,6 +190,12 @@ class Database:
             "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
             (key, json.dumps(value)),
         )
+
+    # --- households ----------------------------------------------------------------
+    def households(self) -> list[dict]:
+        """Without the sheet links, which open the sheets to anyone who has them."""
+        rows = self.query("SELECT id, name, description, currency, place FROM households ORDER BY id")
+        return [{**r, "place": json.loads(r["place"]) if r["place"] else None} for r in rows]
 
     # --- plans ---------------------------------------------------------------------
     def plans(self, service_id: int | None = None) -> list[dict]:

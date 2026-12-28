@@ -11,7 +11,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, StringConstraints, model_validator
 
-from . import config, cycles, kinds, meter, months, rates, scan
+from . import config, cycles, kinds, meter, months, rates, scan, weather
 from . import sheet as sheets
 from .auth import COOKIE, MAX_AGE, Auth
 from .db import Database
@@ -30,8 +30,9 @@ MAX_FILE = 20 * 1024 * 1024
 
 if not db.get_setting("started"):
     with db.transaction():
+        first = db.insert("households", {"name": "Home"})
         for starter in kinds.STARTERS:
-            db.insert("services", kinds.new_service(starter))
+            db.insert("services", {**kinds.new_service(starter), "household_id": first})
         db.set_setting("started", True)
 
 app = FastAPI(title="Jarvis", docs_url=None, redoc_url=None, openapi_url=None)
@@ -68,15 +69,24 @@ def found(table: str, row_id: int) -> dict:
 
 # --- data ------------------------------------------------------------------------------
 @app.get("/api/overview")
-def overview():
-    """Everything the app shows, in one response: it's small, and the views all share it."""
+def overview(household: Annotated[int | None, Query()] = None):
+    """Everything the app shows for a household, in one response: it's small, and the views all share it.
+
+    Without one, or with one that has since been deleted, it's the first household.
+    """
     today = date.today().isoformat()
-    services = db.query("SELECT * FROM services ORDER BY id")
-    bills = db.query("SELECT * FROM bills ORDER BY month")
-    plans = db.plans()
-    readings = db.query("SELECT * FROM readings ORDER BY date")
-    daily = db.query("SELECT * FROM daily ORDER BY date")
-    usage = db.query("SELECT * FROM usage ORDER BY month")
+    everyone = db.households()
+    home = next((h for h in everyone if h["id"] == household), everyone[0])
+    services = db.query("SELECT * FROM services WHERE household_id = ? ORDER BY id", (home["id"],))
+
+    def mine(table: str, order: str) -> list[dict]:
+        return db.query(f"SELECT * FROM {table} WHERE service_id IN "
+                        f"(SELECT id FROM services WHERE household_id = ?) ORDER BY {order}", (home["id"],))
+
+    bills, readings = mine("bills", "month, bills.id"), mine("readings", "date")
+    daily, usage = mine("daily", "date"), mine("usage", "month")
+    ids = {s["id"] for s in services}
+    plans = [p for p in db.plans() if p["service_id"] in ids]
 
     def of(rows: list[dict], service: dict) -> list[dict]:
         return [r for r in rows if r["service_id"] == service["id"]]
@@ -84,21 +94,22 @@ def overview():
     metered = {}
     for s in services:
         if s["unit"]:
-            mine = of(readings, s)
+            read = of(readings, s)
             metered[s["id"]] = {
                 "usage": monthly_usage(s, of(usage, s), of(bills, s), of(plans, s)),
-                "cycles": cycles.split(mine),
-                "current": cycles.current(mine, of(daily, s), of(plans, s), today),
+                "cycles": cycles.split(read),
+                "current": cycles.current(read, of(daily, s), of(plans, s), today),
             }
     return {
         "today": today,
-        "currency": db.get_setting("currency", "$"),
+        "household": home,
+        "currency": home["currency"],
         "services": [{**s, "utility": bool(s["utility"]), "active": bool(s["active"])} for s in services],
         "bills": bills,
         "plans": plans,
         "readings": [{**r, "cycle_start": bool(r["cycle_start"])} for r in readings],
         "daily": daily,
-        "notes": {n["month"]: n["text"] for n in db.query("SELECT * FROM notes")},
+        "notes": {n["month"]: n["text"] for n in db.query("SELECT * FROM notes WHERE household_id = ?", (home["id"],))},
         "metered": metered,
     }
 
@@ -121,27 +132,102 @@ def monthly_usage(service: dict, usage: list[dict], bills: list[dict], plans: li
     return rows
 
 
-class SettingsIn(BaseModel):
-    currency: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=4)]
+# --- households ------------------------------------------------------------------------
+class Place(BaseModel):
+    """A town, as found by /api/places."""
+    name: Name
+    region: Text = ""
+    country_code: Annotated[Text, Field(max_length=2)] = ""
+    latitude: Annotated[float, Field(ge=-90, le=90)]
+    longitude: Annotated[float, Field(ge=-180, le=180)]
 
 
-@app.put("/api/settings", dependencies=ADMIN)
-def save_settings(body: SettingsIn):
-    db.set_setting("currency", body.currency)
+class HouseholdIn(BaseModel):
+    name: Name
+    description: Text = ""
+    currency: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=4)] = "$"
+    place: Place | None = None
+
+    def row(self) -> dict:
+        return {**self.model_dump(), "place": self.place.model_dump_json() if self.place else None}
+
+
+def check_name(name: str, household_id: int | None = None) -> None:
+    """Two with one name couldn't be told apart in the switcher."""
+    if any(h["name"].casefold() == name.casefold() and h["id"] != household_id for h in db.households()):
+        raise HTTPException(409, f"There’s already a household called {name}")
+
+
+@app.get("/api/households")
+def list_households():
+    return db.households()
+
+
+@app.post("/api/households", dependencies=ADMIN)
+def add_household(body: HouseholdIn):
+    with db.transaction():
+        check_name(body.name)
+        household_id = db.insert("households", body.row())
+        for starter in kinds.STARTERS:
+            db.insert("services", {**kinds.new_service(starter), "household_id": household_id})
+    return {"id": household_id}
+
+
+@app.put("/api/households/{household_id}", dependencies=ADMIN)
+def edit_household(household_id: int, body: HouseholdIn):
+    found("households", household_id)
+    check_name(body.name, household_id)
+    db.update("households", household_id, body.row())
     return {"ok": True}
+
+
+@app.delete("/api/households/{household_id}", dependencies=ADMIN)
+def remove_household(household_id: int):
+    """With all its history. The app asks for its name first."""
+    found("households", household_id)
+    with db.transaction():
+        if len(db.households()) == 1:
+            raise HTTPException(409, "This is the only household, so it can’t be deleted")
+        files = db.query("SELECT file FROM bills JOIN services ON services.id = service_id "
+                         "WHERE household_id = ? AND file IS NOT NULL", (household_id,))
+        db.execute("DELETE FROM households WHERE id = ?", (household_id,))
+    for f in files:
+        (FILES / f["file"]).unlink(missing_ok=True)
+    return {"ok": True}
+
+
+@app.get("/api/places", dependencies=ADMIN)
+def find_places(q: Annotated[str, StringConstraints(strip_whitespace=True, min_length=2, max_length=100)]):
+    try:
+        return weather.search(q)
+    except httpx.HTTPError as e:
+        raise HTTPException(502, "Couldn’t reach the weather service. Try again in a minute.") from e
+
+
+@app.get("/api/households/{household_id}/weather")
+def household_weather(household_id: int):
+    place = found("households", household_id)["place"]
+    if not place:
+        raise HTTPException(404, "No town is set for this household")
+    try:
+        return weather.forecast(json.loads(place))
+    except httpx.HTTPError as e:
+        raise HTTPException(502, "Couldn’t reach the weather service") from e
 
 
 class NoteIn(BaseModel):
     text: Annotated[str, StringConstraints(strip_whitespace=True, max_length=500)]
 
 
-@app.put("/api/notes/{month}", dependencies=ADMIN)
-def save_note(month: Month, body: NoteIn):
+@app.put("/api/households/{household_id}/notes/{month}", dependencies=ADMIN)
+def save_note(household_id: int, month: Month, body: NoteIn):
+    found("households", household_id)
     if body.text:
-        db.execute("INSERT INTO notes VALUES (?, ?) ON CONFLICT(month) DO UPDATE SET text = excluded.text",
-                   (month, body.text))
+        db.execute("INSERT INTO notes VALUES (?, ?, ?) "
+                   "ON CONFLICT(household_id, month) DO UPDATE SET text = excluded.text",
+                   (household_id, month, body.text))
     else:
-        db.execute("DELETE FROM notes WHERE month = ?", (month,))
+        db.execute("DELETE FROM notes WHERE household_id = ? AND month = ?", (household_id, month))
     return {"ok": True}
 
 
@@ -156,9 +242,10 @@ class ServiceIn(BaseModel):
     active: bool = True
 
 
-@app.post("/api/services", dependencies=ADMIN)
-def add_service(body: ServiceIn):
-    return {"id": db.insert("services", body.model_dump())}
+@app.post("/api/households/{household_id}/services", dependencies=ADMIN)
+def add_service(household_id: int, body: ServiceIn):
+    found("households", household_id)
+    return {"id": db.insert("services", {**body.model_dump(), "household_id": household_id})}
 
 
 @app.put("/api/services/{service_id}", dependencies=ADMIN)
@@ -244,6 +331,8 @@ def repeat_bill(body: RepeatIn):
 def edit_bill(bill_id: int, body: BillIn):
     before, service = found("bills", bill_id), found("services", body.service_id)
     old_service = found("services", before["service_id"])
+    if old_service["household_id"] != service["household_id"]:
+        raise HTTPException(409, "That service belongs to another household")
     with db.transaction():
         check_free(service, body.month, bill_id)
         moved = (before["service_id"], before["month"]) != (body.service_id, body.month)
@@ -321,23 +410,24 @@ class ScanIn(BaseModel):
     text: Annotated[str, Field(max_length=200_000)]
 
 
-def draft(text: str) -> dict:
-    return scan.parse(text, db.query("SELECT * FROM services WHERE active = 1 ORDER BY id"))
+def draft(household_id: int, text: str) -> dict:
+    return scan.parse(text, db.query("SELECT * FROM services WHERE household_id = ? AND active = 1 ORDER BY id",
+                                     (household_id,)))
 
 
-@app.post("/api/scan/text", dependencies=ADMIN)
-def scan_text(body: ScanIn):
+@app.post("/api/households/{household_id}/scan/text", dependencies=ADMIN)
+def scan_text(household_id: int, body: ScanIn):
     """Text the browser read from a photo."""
-    return draft(body.text)
+    return draft(household_id, body.text)
 
 
-@app.post("/api/scan/pdf", dependencies=ADMIN)
-async def scan_pdf(request: Request):
+@app.post("/api/households/{household_id}/scan/pdf", dependencies=ADMIN)
+async def scan_pdf(household_id: int, request: Request):
     data = await read_body(request)
     if file_type(data) != "pdf":
         raise HTTPException(415, "That isn’t a PDF")
     try:
-        return await asyncio.to_thread(lambda: draft(scan.pdf_text(data)))
+        return await asyncio.to_thread(lambda: draft(household_id, scan.pdf_text(data)))
     except scan.ScanError as e:
         raise HTTPException(422, str(e)) from e
 
@@ -452,25 +542,40 @@ def clear_meter(service_id: Annotated[int, Query()]):
 class SheetsIn(BaseModel):
     urls: Annotated[list[Annotated[str, StringConstraints(strip_whitespace=True, max_length=500)]],
                     Field(min_length=1, max_length=5)]
+    # which household it's for: an existing one, or the name of a new one
+    household_id: int | None = None
+    new_household: Name | None = None
+
+    @model_validator(mode="after")
+    def one_household(self):
+        if (self.household_id is None) == (self.new_household is None):
+            raise ValueError("Choose a household, or name a new one")
+        return self
 
 
-@app.get("/api/sheets", dependencies=ADMIN)
-def get_sheets():
-    return {"urls": db.get_setting("sheets", [])}
+@app.get("/api/households/{household_id}/sheets", dependencies=ADMIN)
+def get_sheets(household_id: int):
+    return {"urls": json.loads(found("households", household_id)["sheets"])}
 
 
 @app.post("/api/sheets", dependencies=ADMIN)
 def import_sheets(body: SheetsIn):
+    if body.new_household:
+        check_name(body.new_household)
+    else:
+        found("households", body.household_id)
     try:
         tabs = []
         with httpx.Client(timeout=30, follow_redirects=True) as client:
             for url in body.urls:
                 tabs += sheets.fetch(client, url)
-        result = sheets.save(db, tabs)  # together, because the bills confirm the water rates
+        with db.transaction():  # so a sheet that can't be used doesn't leave an empty household behind
+            household_id = body.household_id or db.insert("households", {"name": body.new_household})
+            result = sheets.save(db, household_id, tabs)  # together, because the bills confirm the water rates
+            db.update("households", household_id, {"sheets": json.dumps(body.urls)})
     except sheets.SheetError as e:
         raise HTTPException(422, str(e)) from e
-    db.set_setting("sheets", body.urls)
-    return result
+    return {**result, "household_id": household_id}
 
 
 # --- admin lock ------------------------------------------------------------------------

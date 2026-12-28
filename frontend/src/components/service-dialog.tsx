@@ -11,22 +11,22 @@ import { Switch } from "@/components/ui/switch"
 import { useChange } from "@/hooks/use-data"
 import { api, type Kind, KINDS, type Service } from "@/lib/api"
 
-export function ServiceDialog({ target, onClose }: { target: Service | "new" | null; onClose: () => void }) {
+export function ServiceDialog({ household, target, onClose }: { household: number; target: Service | "new" | null; onClose: () => void }) {
   return (
     <Dialog open={!!target} onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="sm:max-w-md">{target && <ServiceForm service={target === "new" ? null : target} onClose={onClose} />}</DialogContent>
+      <DialogContent className="sm:max-w-md">{target && <ServiceForm household={household} service={target === "new" ? null : target} onClose={onClose} />}</DialogContent>
     </Dialog>
   )
 }
 
 const LAGS = ["The month it’s used", "The month after", "Two months after", "Three months after"]
 
-function ServiceForm({ service, onClose }: { service: Service | null; onClose: () => void }) {
+function ServiceForm({ household, service, onClose }: { household: number; service: Service | null; onClose: () => void }) {
   const [s, setS] = useState<Omit<Service, "id">>(
     service ?? { name: "", kind: "other", provider: "", unit: "", lag: 0, utility: true, active: true },
   )
   const set = (changes: Partial<Service>) => setS((old) => ({ ...old, ...changes }))
-  const save = useChange(() => api.saveService({ ...s, id: service?.id }), onClose)
+  const save = useChange(() => api.saveService(household, { ...s, id: service?.id }), onClose)
   const remove = useChange(() => api.deleteService(service!.id), onClose)
   return (
     <form

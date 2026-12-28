@@ -3,6 +3,8 @@ import { FileSpreadsheet, Loader2, Lock, LockOpen, Pencil, Plus } from "lucide-r
 import { useState } from "react"
 import { toast } from "sonner"
 
+import { Field } from "@/components/field"
+import { HouseholdsCard } from "@/components/households-card"
 import { KindIcon } from "@/components/kind-icon"
 import { ServiceDialog } from "@/components/service-dialog"
 import { Badge } from "@/components/ui/badge"
@@ -10,13 +12,14 @@ import { Button } from "@/components/ui/button"
 import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
+import { Select, SelectContent, SelectItem, SelectSeparator, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Textarea } from "@/components/ui/textarea"
 import { UnlockForm } from "@/components/unlock-form"
-import { useAuth, useChange } from "@/hooks/use-data"
+import { useAuth, useChange, useHouseholds } from "@/hooks/use-data"
 import { api, type Overview, type Service } from "@/lib/api"
 import { formatMoney, formatMonth } from "@/lib/format"
 
-export function SettingsView({ data }: { data: Overview }) {
+export function SettingsView({ data, onSwitch }: { data: Overview; onSwitch: (household: number | null) => void }) {
   const qc = useQueryClient()
   const { data: auth } = useAuth()
   const lock = useMutation({ mutationFn: api.lock, onSuccess: (s) => qc.setQueryData(["auth"], s) })
@@ -47,9 +50,9 @@ export function SettingsView({ data }: { data: Overview }) {
           </Button>
         </div>
       )}
+      <HouseholdsCard current={data.household.id} onSwitch={onSwitch} />
       <ServicesCard data={data} />
-      <SheetsCard data={data} />
-      <CurrencyCard currency={data.currency} />
+      <SheetsCard data={data} onSwitch={onSwitch} />
     </div>
   )
 }
@@ -87,24 +90,33 @@ function ServicesCard({ data }: { data: Overview }) {
           ))}
         </ul>
       </CardContent>
-      <ServiceDialog target={editing} onClose={() => setEditing(null)} />
+      <ServiceDialog household={data.household.id} target={editing} onClose={() => setEditing(null)} />
     </Card>
   )
 }
 
-function SheetsCard({ data }: { data: Overview }) {
-  const { data: saved } = useQuery({ queryKey: ["sheets"], queryFn: api.sheets })
+function SheetsCard({ data, onSwitch }: { data: Overview; onSwitch: (household: number) => void }) {
+  const { data: households = [data.household] } = useHouseholds()
+  const [into, setInto] = useState<number | "new">(data.household.id)
+  const [newName, setNewName] = useState("")
   const [text, setText] = useState<string | null>(null)
+  const target = households.find((h) => h.id === into)
+  const { data: saved } = useQuery({ queryKey: ["sheets", into], queryFn: () => api.sheets(into as number), enabled: into !== "new" })
   const value = text ?? saved?.urls.join("\n") ?? ""
   const urls = value.split(/\s+/).filter(Boolean)
   const run = useChange(
-    () => api.importSheets(urls),
-    (r) =>
+    () => api.importSheets(into === "new" ? { new_household: newName.trim() } : { household_id: into }, urls),
+    (r) => {
       toast.success(
         r.bills + r.usage + r.readings + r.plans
           ? `Added ${r.bills} bills, ${r.usage} months of usage, ${r.readings} meter readings and ${r.plans} sets of rates`
           : "Nothing new in the sheets",
-      ),
+        // whose they are is said by offering to go there
+        r.household_id === data.household.id ? undefined : { action: { label: `Open ${target?.name ?? newName.trim()}`, onClick: () => onSwitch(r.household_id) } },
+      )
+      setInto(r.household_id) // a new one is no longer new
+      setText(null)
+    },
   )
   const kept = run.data?.kept ?? []
   return (
@@ -117,9 +129,37 @@ function SheetsCard({ data }: { data: Overview }) {
         </CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col items-start gap-3">
+        <div className="grid w-full gap-4 sm:grid-cols-2">
+          <Field label="Import into">
+            {(id) => (
+              <Select
+                value={String(into)}
+                onValueChange={(v) => {
+                  setInto(v === "new" ? "new" : Number(v))
+                  setText(null)
+                  run.reset()
+                }}
+              >
+                <SelectTrigger id={id} className="w-full">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {households.map((h) => (
+                    <SelectItem key={h.id} value={String(h.id)}>
+                      {h.name}
+                    </SelectItem>
+                  ))}
+                  <SelectSeparator />
+                  <SelectItem value="new">A new household…</SelectItem>
+                </SelectContent>
+              </Select>
+            )}
+          </Field>
+          {into === "new" && <Field label="Its name">{(id) => <Input id={id} autoFocus maxLength={200} value={newName} onChange={(e) => setNewName(e.target.value)} />}</Field>}
+        </div>
         <Label htmlFor="sheets">Links, one per line</Label>
         <Textarea id="sheets" className="min-h-20 font-mono text-xs break-all" placeholder="https://docs.google.com/spreadsheets/d/…" value={value} onChange={(e) => setText(e.target.value)} />
-        <Button disabled={!urls.length || run.isPending} onClick={() => run.mutate(undefined)}>
+        <Button disabled={!urls.length || (into === "new" && !newName.trim()) || run.isPending} onClick={() => run.mutate(undefined)}>
           {run.isPending ? <Loader2 className="animate-spin" /> : <FileSpreadsheet />} {run.isPending ? "Importing…" : saved?.urls.length ? "Import what’s new" : "Import"}
         </Button>
         {kept.length > 0 && (
@@ -130,32 +170,14 @@ function SheetsCard({ data }: { data: Overview }) {
             </p>
             <ul className="mt-2 max-h-48 overflow-y-auto text-xs text-muted-foreground">
               {kept.map((k) => (
-                <li key={`${k.service_id}-${k.month}`} className="tabular-nums">
-                  {data.services.find((s) => s.id === k.service_id)?.name}, {formatMonth(k.month)}: {formatMoney(k.amount, data.currency)} here, {formatMoney(k.sheet, data.currency)} in the
+                <li key={`${k.service}-${k.month}`} className="tabular-nums">
+                  {k.service}, {formatMonth(k.month)}: {formatMoney(k.amount, target?.currency ?? data.currency)} here, {formatMoney(k.sheet, target?.currency ?? data.currency)} in the
                   sheet
                 </li>
               ))}
             </ul>
           </div>
         )}
-      </CardContent>
-    </Card>
-  )
-}
-
-function CurrencyCard({ currency }: { currency: string }) {
-  const [value, setValue] = useState(currency)
-  const save = useChange(() => api.saveSettings({ currency: value.trim() }), () => toast.success("Saved"))
-  return (
-    <Card>
-      <CardHeader>
-        <CardTitle>Currency</CardTitle>
-      </CardHeader>
-      <CardContent className="flex gap-2">
-        <Input aria-label="Currency symbol" className="w-20" maxLength={4} value={value} onChange={(e) => setValue(e.target.value)} />
-        <Button variant="outline" disabled={!value.trim() || value.trim() === currency || save.isPending} onClick={() => save.mutate(undefined)}>
-          Save
-        </Button>
       </CardContent>
     </Card>
   )

@@ -5,6 +5,7 @@ import type { BillTarget } from "@/components/bill-dialog"
 import { CostChart, YearsChart } from "@/components/charts"
 import { KindIcon } from "@/components/kind-icon"
 import { Stat } from "@/components/stat"
+import { WeatherLine } from "@/components/weather-line"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow } from "@/components/ui/table"
@@ -85,9 +86,13 @@ export function DashboardView({
   return (
     <div className="flex flex-col gap-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h1 className="text-lg font-semibold">What the house costs</h1>
+        <div>
+          <h1 className="text-lg font-semibold">{data.household.name}</h1>
+          <p className="text-sm text-muted-foreground">{data.household.description || "What the house costs"}</p>
+        </div>
         {scopeTabs}
       </div>
+      <WeatherLine household={data.household} />
 
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Stat

@@ -11,7 +11,7 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Switch } from "@/components/ui/switch"
-import { useChange } from "@/hooks/use-data"
+import { useChange, useHouseholds } from "@/hooks/use-data"
 import { api, type Draft, type Overview } from "@/lib/api"
 import { addMonths } from "@/lib/costs"
 import { formatMoney, formatMonth, formatNumber } from "@/lib/format"
@@ -39,6 +39,7 @@ function BillForm({ data, target, onClose }: { data: Overview; target: BillTarge
     return row && !row.estimated ? row.amount : null
   }
 
+  const { data: households = [] } = useHouseholds()
   const [serviceId, setServiceId] = useState(target.serviceId ?? services[0]?.id)
   const [month, setMonth] = useState(target.month ?? data.today.slice(0, 7))
   const [amount, setAmount] = useState(existing ? existing.amount.toFixed(2) : "")
@@ -82,7 +83,7 @@ function BillForm({ data, target, onClose }: { data: Overview; target: BillTarge
   const lines = rates ? draft!.lines.filter((l) => l.unit === rates.unit) : []
 
   const scan = useMutation({
-    mutationFn: scanBill,
+    mutationFn: (f: File) => scanBill(data.household.id, f),
     onSuccess: ({ draft: d, attachment: a }) => {
       setDraft(d)
       setAttachment(a)
@@ -139,7 +140,9 @@ function BillForm({ data, target, onClose }: { data: Overview; target: BillTarge
       }}
     >
       <DialogHeader>
-        <DialogTitle>{existing ? "Edit bill" : "Add a bill"}</DialogTitle>
+        <DialogTitle>{existing ? "Edit bill" : "Add a bill"}
+          {households.length > 1 && ` for ${data.household.name}`}
+        </DialogTitle>
         <DialogDescription>Read a PDF or photo to fill this in, or type it. Bills are read on your own devices.</DialogDescription>
       </DialogHeader>
 

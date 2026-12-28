@@ -5,7 +5,7 @@ import pytest
 from fastapi.testclient import TestClient
 from pypdf import PdfWriter
 
-from app import config, main
+from app import config, main, sheet, weather
 
 client = TestClient(main.app)
 TIERS = [{"up_to": 3000, "rate": 0}, {"up_to": None, "rate": 10}]
@@ -15,6 +15,7 @@ TIERS = [{"up_to": 3000, "rate": 0}, {"up_to": None, "rate": 10}]
 def clean():
     for table in ("bills", "usage", "readings", "daily", "plans", "notes"):
         main.db.execute(f"DELETE FROM {table}")
+    main.db.execute("DELETE FROM households WHERE id > 1")
 
 
 def service(kind):
@@ -119,19 +120,80 @@ def test_attachments():
 
 
 def test_scanning_pdfs_without_text_explains_itself():
-    assert "photo" in client.post("/api/scan/pdf", content=blank_pdf()).json()["detail"]
-    assert client.post("/api/scan/pdf", content=b"%PDF-broken").status_code == 422
-    assert client.post("/api/scan/pdf", content=b"hello").status_code == 415
+    assert "photo" in client.post("/api/households/1/scan/pdf", content=blank_pdf()).json()["detail"]
+    assert client.post("/api/households/1/scan/pdf", content=b"%PDF-broken").status_code == 422
+    assert client.post("/api/households/1/scan/pdf", content=b"hello").status_code == 415
 
 
 def test_password(monkeypatch):
     monkeypatch.setattr(main.auth, "password", "secret")
     locked = TestClient(main.app)
     assert locked.get("/api/overview").status_code == 200
-    assert locked.put("/api/settings", json={"currency": "€"}).status_code == 401
+    assert locked.put("/api/households/1", json={"name": "Mine"}).status_code == 401
     assert locked.get("/api/bills/1/file").status_code == 401
     monkeypatch.setattr(config, "PRIVATE", True)
     assert locked.get("/api/overview").status_code == 401
     assert locked.get("/api/health").status_code == 200
     locked.post("/api/auth/login", json={"password": "secret"})
     assert locked.get("/api/overview").status_code == 200
+
+
+def test_households_are_kept_apart():
+    s = service("water")
+    bill_id = client.post("/api/bills", json={"service_id": s["id"], "month": "2026-01", "amount": 5}).json()["id"]
+    client.put("/api/households/1/notes/2026-01", json={"text": "Ours"})
+    other = client.post("/api/households", json={"name": "Cabin", "currency": "€"}).json()["id"]
+    assert client.post("/api/households", json={"name": "cabin"}).status_code == 409
+    theirs = client.get(f"/api/overview?household={other}").json()
+    assert (theirs["household"]["name"], theirs["currency"]) == ("Cabin", "€")
+    assert theirs["bills"] == [] and theirs["notes"] == {}
+    water = next(x for x in theirs["services"] if x["kind"] == "water")
+    assert water["id"] != s["id"]
+    moved = {"service_id": water["id"], "month": "2026-01", "amount": 5}
+    assert client.put(f"/api/bills/{bill_id}", json=moved).status_code == 409
+    client.post("/api/bills", json=moved)
+    client.put(f"/api/households/{other}/notes/2026-01", json={"text": "Theirs"})
+    ours = client.get("/api/overview?household=1").json()
+    assert [b["id"] for b in ours["bills"]] == [bill_id] and ours["notes"] == {"2026-01": "Ours"}
+
+
+def test_deleting_a_household_takes_only_its_own_history():
+    assert client.delete("/api/households/1").status_code == 409  # the only one
+    ours = service("trash")
+    client.post("/api/bills", json={"service_id": ours["id"], "month": "2026-01", "amount": 5})
+    other = client.post("/api/households", json={"name": "Cabin"}).json()["id"]
+    theirs = client.get(f"/api/overview?household={other}").json()["services"][0]
+    bill = {"service_id": theirs["id"], "month": "2026-01", "amount": 5}
+    bill_id = client.post("/api/bills", json=bill).json()["id"]
+    client.put(f"/api/bills/{bill_id}/file", content=blank_pdf())
+    assert client.delete(f"/api/households/{other}").status_code == 200
+    assert not list(main.FILES.glob(f"{bill_id}.*"))
+    assert len(main.db.query("SELECT * FROM bills")) == 1
+    # a browser that still has it selected gets the first one
+    assert client.get(f"/api/overview?household={other}").json()["household"]["id"] == 1
+
+
+def test_importing_into_a_new_household(monkeypatch):
+    tabs = [("2026", [["Month", "Water"], ["Jan", "$5.00"]])]
+    monkeypatch.setattr(sheet, "fetch", lambda http, url: tabs)
+    body = {"urls": ["x"], "new_household": "Cabin"}
+    made = client.post("/api/sheets", json=body).json()
+    data = client.get(f"/api/overview?household={made['household_id']}").json()
+    assert [s["kind"] for s in data["services"]] == ["water"] and len(data["bills"]) == 1
+    assert client.get(f"/api/households/{made['household_id']}/sheets").json() == {"urls": ["x"]}
+    assert "sheets" not in data["household"]
+    assert client.post("/api/sheets", json=body).status_code == 409
+    assert client.post("/api/sheets", json={"urls": ["x"]}).status_code == 422
+    tabs[:] = [("Sheet1", [["a"]])]
+    assert client.post("/api/sheets", json={**body, "new_household": "Barn"}).status_code == 422
+    assert [h["name"] for h in client.get("/api/households").json()] == ["Home", "Cabin"]
+
+
+def test_weather_adds_up_rain_before_and_from_today():
+    days = [f"2026-06-{d:02d}" for d in range(1, 11)]
+    data = {"current": {"temperature_2m": 71.2, "weather_code": 3, "is_day": 1},
+            "daily": {"time": days, "weather_code": [0] * 10, "temperature_2m_max": list(range(10)),
+                      "temperature_2m_min": [0] * 10, "precipitation_sum": [0.1] * 6 + [None, 0.25, 0, 0.5]}}
+    result = weather.summarise(data, "in")
+    assert (result["wet_past"], result["wet_ahead"]) == (0.6, 0.75)
+    assert [d["date"] for d in result["days"]] == days[7:]

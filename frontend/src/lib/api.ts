@@ -1,6 +1,21 @@
 export const KINDS = ["water", "gas", "trash", "electricity", "internet", "groceries", "insurance", "other"] as const
 export type Kind = (typeof KINDS)[number]
 
+/** A town, for the weather */
+export type Place = { name: string; region: string; country_code: string; latitude: number; longitude: number }
+export type Household = { id: number; name: string; description: string; currency: string; place: Place | null }
+export type Weather = {
+  temperature: number
+  /** WMO weather code */
+  code: number
+  is_day: boolean
+  /** Today and the days after */
+  days: { date: string; code: number; high: number; low: number }[]
+  wet_unit: "in" | "mm"
+  /** Rain and melted snow in the last 7 days, and expected in 3 days from today */
+  wet_past: number
+  wet_ahead: number
+}
 export type Service = {
   id: number
   name: string
@@ -73,6 +88,7 @@ export type Metered = {
 }
 export type Overview = {
   today: string
+  household: Household
   currency: string
   services: Service[]
   bills: Bill[]
@@ -83,12 +99,13 @@ export type Overview = {
   metered: Record<string, Metered>
 }
 export type SheetImport = {
+  household_id: number
   bills: number
   usage: number
   readings: number
   plans: number
   /** Bills where the sheet has another amount; the one here was kept */
-  kept: { service_id: number; month: string; amount: number; sheet: number }[]
+  kept: { service: string; month: string; amount: number; sheet: number }[]
 }
 
 export type Draft = {
@@ -134,12 +151,18 @@ const send = <T = unknown>(method: string, path: string, body?: unknown) =>
   request<T>(path, { method, body: body === undefined ? undefined : JSON.stringify(body) })
 
 export const api = {
-  overview: () => request<Overview>("/api/overview"),
-  saveSettings: (s: { currency: string }) => send("PUT", "/api/settings", s),
-  saveNote: (month: string, text: string) => send("PUT", `/api/notes/${month}`, { text }),
+  overview: (household: number | null) => request<Overview>(household ? `/api/overview?household=${household}` : "/api/overview"),
+  saveNote: (household: number, month: string, text: string) => send("PUT", `/api/households/${household}/notes/${month}`, { text }),
 
-  saveService: ({ id, ...s }: Omit<Service, "id"> & { id?: number }) =>
-    id ? send("PUT", `/api/services/${id}`, s) : send("POST", "/api/services", s),
+  households: () => request<Household[]>("/api/households"),
+  saveHousehold: async ({ id, ...h }: Omit<Household, "id"> & { id?: number }) =>
+    id ? (await send("PUT", `/api/households/${id}`, h), id) : (await send<{ id: number }>("POST", "/api/households", h)).id,
+  deleteHousehold: (id: number) => send("DELETE", `/api/households/${id}`),
+  places: (q: string) => request<Place[]>(`/api/places?${new URLSearchParams({ q })}`),
+  weather: (household: number) => request<Weather>(`/api/households/${household}/weather`),
+
+  saveService: (household: number, { id, ...s }: Omit<Service, "id"> & { id?: number }) =>
+    id ? send("PUT", `/api/services/${id}`, s) : send("POST", `/api/households/${household}/services`, s),
   deleteService: (id: number) => send("DELETE", `/api/services/${id}`),
 
   saveBill: async (id: number | null, bill: BillIn) =>
@@ -147,10 +170,10 @@ export const api = {
   deleteBill: (id: number) => send("DELETE", `/api/bills/${id}`),
   attach: (id: number, file: Blob) =>
     request(`/api/bills/${id}/file`, { method: "PUT", body: file, headers: { "Content-Type": "application/octet-stream" } }),
-  scanPdf: (file: Blob) =>
-    request<Draft>("/api/scan/pdf", { method: "POST", body: file, headers: { "Content-Type": "application/pdf" } }),
+  scanPdf: (household: number, file: Blob) =>
+    request<Draft>(`/api/households/${household}/scan/pdf`, { method: "POST", body: file, headers: { "Content-Type": "application/pdf" } }),
   repeatBill: (b: { service_id: number; after: string; through: string; amount: number }) => send<{ added: number }>("POST", "/api/bills/repeat", b),
-  scanText: (text: string) => send<Draft>("POST", "/api/scan/text", { text }),
+  scanText: (household: number, text: string) => send<Draft>("POST", `/api/households/${household}/scan/text`, { text }),
 
   savePlan: ({ id, ...p }: Omit<Plan, "id"> & { id?: number }) =>
     id ? send("PUT", `/api/plans/${id}`, p) : send("POST", "/api/plans", p),
@@ -161,9 +184,9 @@ export const api = {
   importMeter: (service_id: number, text: string) =>
     send<{ days: number; total: number; column: string }>("POST", "/api/meter", { service_id, text }),
 
-  sheets: () => request<{ urls: string[] }>("/api/sheets"),
-  importSheets: (urls: string[]) =>
-    send<SheetImport>("POST", "/api/sheets", { urls }),
+  sheets: (household: number) => request<{ urls: string[] }>(`/api/households/${household}/sheets`),
+  importSheets: (into: { household_id: number } | { new_household: string }, urls: string[]) =>
+    send<SheetImport>("POST", "/api/sheets", { ...into, urls }),
 
   auth: () => request<AuthStatus>("/api/auth"),
   unlock: (password: string) => send<AuthStatus>("POST", "/api/auth/login", { password }),

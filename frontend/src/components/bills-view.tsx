@@ -146,7 +146,7 @@ export function BillsView({ data, onAdd }: { data: Overview; onAdd: (t: BillTarg
 
       <Dialog open={!!noteMonth} onOpenChange={(open) => !open && setNoteMonth(null)}>
         <DialogContent>
-          {noteMonth && <NoteForm key={noteMonth} month={noteMonth} text={data.notes[noteMonth] ?? ""} onClose={() => setNoteMonth(null)} />}
+          {noteMonth && <NoteForm key={noteMonth} household={data.household.id} month={noteMonth} text={data.notes[noteMonth] ?? ""} onClose={() => setNoteMonth(null)} />}
         </DialogContent>
       </Dialog>
     </div>
@@ -192,9 +192,9 @@ function YearStats({ data, year, total }: { data: Overview; year: number; total:
   )
 }
 
-function NoteForm({ month, text, onClose }: { month: string; text: string; onClose: () => void }) {
+function NoteForm({ household, month, text, onClose }: { household: number; month: string; text: string; onClose: () => void }) {
   const [value, setValue] = useState(text)
-  const save = useChange(() => api.saveNote(month, value), onClose)
+  const save = useChange(() => api.saveNote(household, month, value), onClose)
   return (
     <form
       className="contents"
