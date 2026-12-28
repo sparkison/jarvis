@@ -42,7 +42,7 @@ export function DashboardView({
     return {
       latest, year, recent, problems, waiting, complete,
       average: average.length ? sum(average.map((r) => r.total)) / average.length : null,
-      comparison: compareYears(bills, services, year),
+      comparison: compareYears(bills, services, year, latest),
       years: Array.from({ length: Math.min(5, year - first + 1) }, (_, i) => ({
         year: year - i,
         months: monthsUpTo(`${year - i}-12`, 12).map((m) => (m <= complete && all.get(m)) || null),

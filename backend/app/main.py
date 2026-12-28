@@ -225,8 +225,8 @@ class RepeatIn(BaseModel):
 def repeat_bill(body: RepeatIn):
     """The same amount in every empty month after one, for bills that hardly change. Months with a bill keep theirs."""
     found("services", body.service_id)
-    if body.through > date.today().isoformat()[:7]:
-        raise HTTPException(422, "Bills can’t be repeated into the future")
+    if body.through > f"{date.today().year + 1}-12":
+        raise HTTPException(422, "Bills can be repeated through the end of next year")
     if body.through > months.add(body.after, 120):
         raise HTTPException(422, "That’s more than ten years of bills")
     added, month = 0, months.add(body.after, 1)

@@ -49,9 +49,11 @@ describe("totals", () => {
   })
   it("compares only the months this year has reached", () => {
     const bills = [bill(1, "2025-01", 10), bill(1, "2025-02", 10), bill(1, "2025-03", 10), bill(1, "2026-01", 12), bill(1, "2026-02", 12), bill(2, "2025-01", 50)]
-    const [first, ...rest] = compareYears(bills, [service(1, "gas"), service(2, "internet")], 2026)
+    const [first, ...rest] = compareYears(bills, [service(1, "gas"), service(2, "internet")], 2026, "2026-02")
     expect(first).toMatchObject({ now: 24, before: 20, through: "2026-02" })
     expect(rest).toEqual([])
+    const ahead = [...bills, bill(1, "2026-03", 500)]
+    expect(compareYears(ahead, [service(1, "gas")], 2026, "2026-02")[0]).toMatchObject({ now: 24, before: 20 })
   })
 })
 

@@ -52,7 +52,8 @@ function BillForm({ data, target, onClose }: { data: Overview; target: BillTarge
   const [saveRates, setSaveRates] = useState(false)
   const [repeat, setRepeat] = useState(false)
   const thisMonth = data.today.slice(0, 7)
-  const [through, setThrough] = useState(thisMonth)
+  const lastMonth = `${Number(thisMonth.slice(0, 4)) + 1}-12` // bills can be entered through the end of next year
+  const [throughChoice, setThrough] = useState<string | null>(null)
   const file = useRef<HTMLInputElement>(null)
 
   const service = services.find((s) => s.id === serviceId)
@@ -66,9 +67,12 @@ function BillForm({ data, target, onClose }: { data: Overview; target: BillTarge
   const blocked = !!existing && !!taken
 
   // for bills that hardly change: the same amount in the empty months after this one
-  const canRepeat = !draft && validMonth(month) && month < thisMonth
+  const canRepeat = !draft && validMonth(month) && month < lastMonth
+  // catching up ends at this month; entering ahead fills the rest of the year
+  const yearEnd = `${month.slice(0, 4)}-12`
+  const through = throughChoice ?? (month < thisMonth ? thisMonth : month < yearEnd ? yearEnd : lastMonth)
   const repeats = canRepeat && repeat
-  const throughOk = validMonth(through) && through > month && through <= thisMonth && through <= addMonths(month, 120)
+  const throughOk = validMonth(through) && through > month && through <= lastMonth && through <= addMonths(month, 120)
   const empty: string[] = []
   if (repeats && throughOk)
     for (let m = addMonths(month, 1); m <= through; m = addMonths(m, 1))
@@ -200,7 +204,7 @@ function BillForm({ data, target, onClose }: { data: Overview; target: BillTarge
               label="Through"
               hint={
                 !throughOk
-                  ? `Choose a month after ${formatMonth(month)}, up to ${formatMonth(thisMonth)} and at most ten years on.`
+                  ? `Choose a month after ${formatMonth(month)}, up to ${formatMonth(lastMonth)} and at most ten years on.`
                   : `Fills ${empty.length} empty ${empty.length === 1 ? "month" : "months"}. Months that already have a bill keep theirs.`
               }
             >

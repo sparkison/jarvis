@@ -52,11 +52,11 @@ export const kindsIn = (rows: MonthTotals[]) => KINDS.filter((k) => rows.some((r
 export type YearComparison = { service: Service; now: number; before: number; through: string | null }
 
 /** Each service up to its latest bill this year, against the same months last year, so a bill that hasn't
- *  arrived yet doesn't look like money saved. */
-export function compareYears(bills: Bill[], services: Service[], year: number): YearComparison[] {
+ *  arrived yet doesn't look like money saved. Bills entered ahead, after `last`, don't count yet. */
+export function compareYears(bills: Bill[], services: Service[], year: number, last: string): YearComparison[] {
   return services.flatMap((service) => {
     const mine = bills.filter((b) => b.service_id === service.id)
-    const now = mine.filter((b) => b.month.startsWith(`${year}-`))
+    const now = mine.filter((b) => b.month.startsWith(`${year}-`) && b.month <= last)
     const before = mine.filter((b) => b.month.startsWith(`${year - 1}-`))
     if (!now.length) return []
     const through = now.map((b) => b.month).sort().at(-1)!

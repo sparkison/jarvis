@@ -1,4 +1,5 @@
 import io
+from datetime import date
 
 import pytest
 from fastapi.testclient import TestClient
@@ -63,7 +64,10 @@ def test_repeating_a_bill_fills_only_empty_months():
     assert client.post("/api/bills/repeat", json=body).json() == {"added": 0}
     bills = {b["month"]: b["amount"] for b in client.get("/api/overview").json()["bills"]}
     assert bills == {"2024-11": 70, "2024-12": 70, "2025-01": 85, "2025-02": 70}
-    for through in ("2999-01", "2025-13"):
+    next_year = date.today().year + 1
+    ahead = {**body, "after": f"{next_year}-10", "through": f"{next_year}-12"}
+    assert client.post("/api/bills/repeat", json=ahead).json() == {"added": 2}
+    for through in (f"{next_year + 1}-01", "2025-13"):
         assert client.post("/api/bills/repeat", json={**body, "through": through}).status_code == 422
     assert client.post("/api/bills/repeat", json={**body, "after": "1990-01"}).status_code == 422
 

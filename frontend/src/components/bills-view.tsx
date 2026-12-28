@@ -20,11 +20,11 @@ export function BillsView({ data, onAdd }: { data: Overview; onAdd: (t: BillTarg
   const thisYear = Number(data.today.slice(0, 4))
   const [year, setYear] = useState(thisYear)
   const [noteMonth, setNoteMonth] = useState<string | null>(null)
-  const years = [...new Set([thisYear, ...data.bills.map((b) => Number(b.month.slice(0, 4)))])].sort((a, b) => b - a)
+  const years = [...new Set([thisYear + 1, thisYear, ...data.bills.map((b) => Number(b.month.slice(0, 4)))])].sort((a, b) => b - a)
 
   const bills = data.bills.filter((b) => b.month.startsWith(`${year}-`))
   // retired services still show in the years they were paid
-  const services = data.services.filter((s) => bills.some((b) => b.service_id === s.id) || (s.active && year === thisYear))
+  const services = data.services.filter((s) => bills.some((b) => b.service_id === s.id) || (s.active && year >= thisYear))
   const cell = new Map(bills.map((b) => [`${b.service_id}:${b.month}`, b]))
   const months = Array.from({ length: 12 }, (_, i) => `${year}-${String(i + 1).padStart(2, "0")}`)
   const total = (match: (b: Overview["bills"][number]) => boolean) => sum(bills.filter(match).map((b) => b.amount))
