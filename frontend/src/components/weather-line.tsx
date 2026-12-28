@@ -53,7 +53,7 @@ export function WeatherLine({ household }: { household: Household }) {
       </ul>
       {/* what the lawn got, and is about to get */}
       <span className="text-muted-foreground">
-        Rain or snow: {wet(data.wet_past)} in 7 days, {wet(data.wet_ahead)} expected by {new Date(`${data.days.at(-1)!.date}T00:00`).toLocaleDateString("en-US", { weekday: "short" })}
+        Rain or snow: last 7 days {wet(data.wet_past)}, next {data.days.length} days {wet(data.wet_ahead)}
       </span>
       <a href="https://open-meteo.com/" target="_blank" rel="noreferrer" className="text-xs text-muted-foreground underline-offset-4 hover:underline sm:ml-auto">
         Open-Meteo

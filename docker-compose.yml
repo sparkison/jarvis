@@ -5,7 +5,7 @@ services:
     # build: .            # or build locally instead of pulling
     container_name: jarvis
     ports:
-      - "8000:8000"
+      - "${PORT:-8020}:8020"   # set PORT in .env to open it on another port
     environment:
       TZ: America/Denver    # decides which day a meter's readings fall on
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}

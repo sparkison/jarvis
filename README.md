@@ -14,6 +14,34 @@ A self-hosted dashboard for what a household costs to run: utilities, water use,
 
 Services, units, rates, billing delay and currency are all settings, so none of it is tied to one town or provider.
 
+## Screenshots
+
+The household, providers and amounts are made up.
+
+![Dashboard: weather, cost per month by service, things worth a look, and this year against the last](docs/screenshots/dashboard.webp)
+
+| Bills | Comparing years |
+| --- | --- |
+| ![A year of bills, one column per service](docs/screenshots/bills.webp) | ![Three years laid over each other, with a table by month](docs/screenshots/compare.webp) |
+
+| Water use, rates and the next bill | Reading a bill |
+| --- | --- |
+| ![The billing cycle, tiered rates, gallons per day from the meter, and use per month](docs/screenshots/usage.webp) | ![A bill read from a PDF, with its charges and the price per kWh](docs/screenshots/scan.webp) |
+
+| Light theme | Settings, with two households |
+| --- | --- |
+| ![The dashboard in the light theme](docs/screenshots/dashboard-light.webp) | ![Households, services and the Google Sheets import](docs/screenshots/settings.webp) |
+
+On a phone, the tabs move to a bottom bar:
+
+<p>
+  <img src="docs/screenshots/mobile-dashboard.webp" alt="Dashboard on a phone" width="260">
+  &nbsp;
+  <img src="docs/screenshots/mobile-compare.webp" alt="Comparing years on a phone" width="260">
+  &nbsp;
+  <img src="docs/screenshots/mobile-usage.webp" alt="Water use on a phone" width="260">
+</p>
+
 ## Run it
 
 ```sh
@@ -21,10 +49,11 @@ cp .env.example .env   # set a password if you like
 docker compose up -d
 ```
 
-Open <http://localhost:8000>. Everything is stored in `./data`; back that folder up. Updating from a version without households keeps a copy of the old database there, as `jarvis-before-households.db`.
+Open <http://localhost:8020>. Everything is stored in `./data`; back that folder up. Updating from a version without households keeps a copy of the old database there, as `jarvis-before-households.db`.
 
 | Variable | Default | |
 |---|---|---|
+| `PORT` | `8020` | Port to open it on, if another app has that one |
 | `ADMIN_PASSWORD` | none | Password for making changes and opening attached bills |
 | `PRIVATE` | `false` | Ask for the password before showing anything |
 | `TZ` | UTC | Time zone, e.g. `America/Denver` |
@@ -42,10 +71,12 @@ When a sheet's rates reproduce a real bill to the cent they're used, and rates t
 
 ```sh
 cd backend && uv venv --seed --python 3.12 .venv && .venv/bin/pip install -r requirements-dev.txt
-DATA_DIR=../data .venv/bin/uvicorn app.main:app --reload   # API on :8000
+DATA_DIR=../data .venv/bin/uvicorn app.main:app --reload --port 8020   # API on :8020
 
-cd frontend && npm install && npm run dev                  # app on :5173, using that API
+cd frontend && npm install && npm run dev   # app on :5173, using that API
 ```
+
+For another API port, change `--port` and start the app with `JARVIS_API=http://localhost:<port> npm run dev`.
 
 Without [uv](https://docs.astral.sh/uv/), use `python3.12 -m venv .venv` instead. Don't do that with a Python that uv installed: it can leave a `.venv` that fails with "No module named 'encodings'". `uv venv --clear --seed --python 3.12 .venv` repairs it.
 
