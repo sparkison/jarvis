@@ -49,18 +49,20 @@ cp .env.example .env   # set a password if you like
 docker compose up -d
 ```
 
-Open <http://localhost:7220>. Everything is stored in `./data`; back that folder up. Updating from a version without households keeps a copy of the old database there, as `jarvis-before-households.db`.
+Open `http://<your-server>:7220`. Everything is stored in `./data`; back that folder up. Updating from a version without households keeps a copy of the old database there, as `jarvis-before-households.db`.
 
 | Variable | Default | |
 |---|---|---|
 | `PORT` | `7220` | Port to open it on, if another app has that one |
-| `ADMIN_PASSWORD` | none | Password for making changes and opening attached bills |
+| `ADMIN_PASSWORD` | *(none)* | Password for making changes and opening attached bills |
 | `PRIVATE` | `false` | Ask for the password before showing anything |
 | `TZ` | UTC | Time zone, e.g. `America/Denver` |
 
+It's meant for a home network. Don't expose it to the internet without authentication in front, such as Cloudflare Access.
+
 ### In dash-manager
 
-[dash-manager](https://github.com/sparkison/dash-manager) can run Jarvis next to other dashboards in one container. It installs the bundle on the latest release, which GitHub Actions adds when a version tag such as `v1.0.0` is pushed. To try a version before releasing it, build the frontend, run `scripts/bundle.sh`, and choose the file it makes under **Install from a file**.
+[dash-manager](https://github.com/sparkison/dash-manager) runs Jarvis next to other dashboards in one container, with updates at the press of a button. Paste `https://github.com/sparkison/jarvis` under **Add an app** on its admin page.
 
 To move an existing Jarvis there, stop it and copy its `data` folder to dash-manager's `data/apps/jarvis` before installing.
 
@@ -82,10 +84,28 @@ DATA_DIR=../data .venv/bin/uvicorn app.main:app --reload --port 7220   # API on 
 cd frontend && npm install && npm run dev   # app on :5173, using that API
 ```
 
-For another API port, change `--port` and start the app with `JARVIS_API=http://localhost:<port> npm run dev`.
-
-Without [uv](https://docs.astral.sh/uv/), use `python3.12 -m venv .venv` instead. Don't do that with a Python that uv installed: it can leave a `.venv` that fails with "No module named 'encodings'". `uv venv --clear --seed --python 3.12 .venv` repairs it.
+Without [uv](https://docs.astral.sh/uv/), use `python3.12 -m venv .venv` instead.
 
 Checks: `ruff check` in the root, `pytest` in `backend`, and `npm run lint`, `npm test` and `npm run build` in `frontend`.
 
+For another API port, change `--port` and start the app with `JARVIS_API=http://localhost:<port> npm run dev`.
+
+If `.venv` fails with "No module named 'encodings'", it was made without uv from a Python that uv installed. `uv venv --clear --seed --python 3.12 .venv` repairs it.
+
 The rate arithmetic exists twice, in `backend/app/rates.py` and `frontend/src/lib/costs.ts`, so previews are instant. Both are tested with the same cases.
+
+The UI is React + Vite + Tailwind with [shadcn/ui](https://ui.shadcn.com) and [lucide](https://lucide.dev) icons.
+
+### Releases
+
+Every push to `main` is tested, checked for known vulnerabilities, and published as the `latest` Docker image. A version tag also makes a release, with the bundle that dash-manager installs:
+
+```sh
+git tag v1.2.3 && git push origin v1.2.3
+```
+
+The version in the footer comes from that tag. To try a build in dash-manager before releasing it, build the frontend, run `scripts/bundle.sh`, and choose the file it makes under **Install from a file**.
+
+## License
+
+[MIT](LICENSE) © 2026 [sparkison](https://github.com/sparkison)
