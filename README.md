@@ -49,14 +49,20 @@ cp .env.example .env   # set a password if you like
 docker compose up -d
 ```
 
-Open <http://localhost:8020>. Everything is stored in `./data`; back that folder up. Updating from a version without households keeps a copy of the old database there, as `jarvis-before-households.db`.
+Open <http://localhost:7220>. Everything is stored in `./data`; back that folder up. Updating from a version without households keeps a copy of the old database there, as `jarvis-before-households.db`.
 
 | Variable | Default | |
 |---|---|---|
-| `PORT` | `8020` | Port to open it on, if another app has that one |
+| `PORT` | `7220` | Port to open it on, if another app has that one |
 | `ADMIN_PASSWORD` | none | Password for making changes and opening attached bills |
 | `PRIVATE` | `false` | Ask for the password before showing anything |
 | `TZ` | UTC | Time zone, e.g. `America/Denver` |
+
+### In dash-manager
+
+[dash-manager](https://github.com/sparkison/dash-manager) can run Jarvis next to other dashboards in one container. It installs the bundle on the latest release, which GitHub Actions adds when a version tag such as `v1.0.0` is pushed. To try a version before releasing it, build the frontend, run `scripts/bundle.sh`, and choose the file it makes under **Install from a file**.
+
+To move an existing Jarvis there, stop it and copy its `data` folder to dash-manager's `data/apps/jarvis` before installing.
 
 ## Google Sheets layout
 
@@ -71,7 +77,7 @@ When a sheet's rates reproduce a real bill to the cent they're used, and rates t
 
 ```sh
 cd backend && uv venv --seed --python 3.12 .venv && .venv/bin/pip install -r requirements-dev.txt
-DATA_DIR=../data .venv/bin/uvicorn app.main:app --reload --port 8020   # API on :8020
+DATA_DIR=../data .venv/bin/uvicorn app.main:app --reload --port 7220   # API on :7220
 
 cd frontend && npm install && npm run dev   # app on :5173, using that API
 ```

@@ -6,5 +6,5 @@ import { defineConfig } from "vite"
 export default defineConfig({
   plugins: [react(), tailwindcss()],
   resolve: { alias: { "@": path.resolve(import.meta.dirname, "./src") } },
-  server: { proxy: { "/api": process.env.JARVIS_API ?? "http://localhost:8020" } },
+  server: { proxy: { "/api": process.env.JARVIS_API ?? "http://localhost:7220" } },
 })

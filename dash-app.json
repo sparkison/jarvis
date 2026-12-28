@@ -1,0 +1,10 @@
+{
+  "schema": 1,
+  "id": "jarvis",
+  "name": "Jarvis",
+  "description": "What the household costs to run",
+  "version": "dev",
+  "icon": "static/favicon.svg",
+  "port": 7220,
+  "private": true
+}
