@@ -1,0 +1,15 @@
+services:
+  jarvis:
+    # Published by this repo's GitHub Actions workflow
+    image: ghcr.io/sparkison/jarvis:latest
+    # build: .            # or build locally instead of pulling
+    container_name: jarvis
+    ports:
+      - "8000:8000"
+    environment:
+      TZ: America/Denver    # decides which day a meter's readings fall on
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
+      PRIVATE: ${PRIVATE:-false}
+    volumes:
+      - ./data:/data        # SQLite database and attached bills
+    restart: unless-stopped

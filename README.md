@@ -1,0 +1,50 @@
+<h1><img src="frontend/public/favicon.svg" alt="" width="40" align="top"> Jarvis</h1>
+
+A self-hosted dashboard for what a household costs to run: utilities, water use, and any other regular bill. Runs as a single Docker container.
+
+- **Dashboard:** cost per month by service, this year against earlier ones, bills that haven't been entered, and jumps worth a look.
+- **Bills:** a year at a glance, one column per service. Select an amount to change it, or a gap to fill it in. Months can have notes.
+- **Scan a bill:** choose a PDF or take a photo, and the service, month, amount, usage and rates are filled in to check before saving. Charges that follow usage, such as percentage riders and taxes, are counted into the price per unit, and one-time credits are left out. PDFs are read by the server and photos in the browser (a PDF reads far more reliably); bills aren't sent to anyone else. The file is kept with the bill.
+- **Rates:** fixed fees plus any number of tiers, each set with a start month, so old bills keep their old prices. Predicts bills, checks the ones that arrive, and answers "what would 15,000 gallons cost?"
+- **Billing cycle:** from meter readings, where the next bill is heading and how much is left before the next tier.
+- **Smart meters:** import a CSV of water or energy use. Date and usage columns are recognised by their titles. Tested with Bluebot's export (FloDash, 10-minute interval). Days add up from one export to the next, so overlapping files are fine.
+- **Google Sheets:** import years of history from link-shared sheets.
+
+Services, units, rates, billing delay and currency are all settings, so none of it is tied to one town or provider.
+
+## Run it
+
+```sh
+cp .env.example .env   # set a password if you like
+docker compose up -d
+```
+
+Open <http://localhost:8000>. Everything is stored in `./data`; back that folder up.
+
+| Variable | Default | |
+|---|---|---|
+| `ADMIN_PASSWORD` | none | Password for making changes and opening attached bills |
+| `PRIVATE` | `false` | Ask for the password before showing anything |
+| `TZ` | UTC | Time zone, e.g. `America/Denver` |
+
+## Google Sheets layout
+
+Share each sheet as "anyone with the link can view" and paste the links in Settings. Tabs are recognised by their headers:
+
+- **A year of bills:** the tab is named after the year. The first column is `Month` (Jan, Feb…), then one column per service. A column named `kWh`, `therms`, `ccf` or `Gal. (1k)` is the usage of the service before it.
+- **A water cycle:** the tab is named after the month ("Sep 2026"), with `Date` and `Current Reading` (in thousands of gallons), and the rates in the columns beside them.
+
+When a sheet's rates reproduce a real bill to the cent they're used, and rates that contradict the bills are left out. Importing again only adds what's missing: anything Jarvis already has stays as it is, and bills whose amount differs in the sheet are listed after the import.
+
+## Development
+
+```sh
+cd backend && python3.12 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt
+DATA_DIR=../data .venv/bin/uvicorn app.main:app --reload   # API on :8000
+
+cd frontend && npm install && npm run dev                  # app on :5173, using that API
+```
+
+Checks: `ruff check` in the root, `pytest` in `backend`, and `npm run lint`, `npm test` and `npm run build` in `frontend`.
+
+The rate arithmetic exists twice, in `backend/app/rates.py` and `frontend/src/lib/costs.ts`, so previews are instant. Both are tested with the same cases.
