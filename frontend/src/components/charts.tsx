@@ -99,7 +99,7 @@ export function CostChart({ rows, currency, notes }: { rows: MonthTotals[]; curr
 
 const OLDER = "color-mix(in oklab, var(--muted-foreground) 40%, var(--card))"
 
-/** This year against the ones before it: the current one stands out, the rest are context. */
+/** One year against earlier ones: the first stands out, the second is what it is compared with, the rest are context. */
 export function YearsChart({ years, currency }: { years: { year: number; months: (number | null)[] }[]; currency: string }) {
   const [current, previous, ...older] = years
   const data = Array.from({ length: 12 }, (_, i) => ({
@@ -143,7 +143,7 @@ export function YearsChart({ years, currency }: { years: { year: number; months:
           { label: String(current.year), color: colorOf(current.year) },
           ...(previous ? [{ label: String(previous.year), color: colorOf(previous.year) }] : []),
           ...(older.length
-            ? [{ label: older.length > 1 ? `${older.at(-1)!.year}–${older[0].year}` : String(older[0].year), color: OLDER }]
+            ? [{ label: older.length > 1 && older[0].year - older.at(-1)!.year === older.length - 1 ? `${older.at(-1)!.year}–${older[0].year}` : older.map((y) => y.year).reverse().join(", "), color: OLDER }]
             : []),
         ]}
       />

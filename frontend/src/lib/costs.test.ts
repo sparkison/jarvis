@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest"
 
 import type { Bill, Overview, Plan, Service } from "@/lib/api"
-import { addMonths, againstYearBefore, compareYears, costOf, explainChange, insights, monthsUpTo, overlayYears, planFor, priceUnit, spentPerTier, tierCosts, totalsByMonth } from "@/lib/costs"
+import { addMonths, againstYear, compareYears, costOf, explainChange, insights, monthsUpTo, overlayYears, planFor, priceUnit, spentPerTier, tierCosts, totalsByMonth } from "@/lib/costs"
 
 const service = (id: number, kind: Service["kind"], extra: Partial<Service> = {}): Service => ({
   id, kind, name: kind, provider: "", unit: "", lag: 0, utility: true, active: true, ...extra,
@@ -57,6 +57,25 @@ describe("totals", () => {
   })
 })
 
+describe("any two years", () => {
+  const bills = [bill(1, "2023-01", 5), bill(1, "2023-03", 5), bill(1, "2025-01", 10), bill(1, "2026-01", 12), bill(1, "2026-02", 12), bill(2, "2023-01", 50)]
+  const services = [service(1, "gas"), service(2, "internet")]
+  it("skips the years between, and still stops at the same month", () => {
+    expect(compareYears(bills, services, 2026, "2026-02", 2023)[0]).toMatchObject({ now: 24, before: 5, through: "2026-02" })
+    expect(compareYears(bills, services, 2026, "2026-02")[0]).toMatchObject({ now: 24, before: 10 })
+  })
+  it("starts both years where a service began", () => {
+    const began = [bill(1, "2021-12", 100), ...monthsUpTo("2022-12", 12).map((m) => bill(1, m, 110))]
+    expect(compareYears(began, services, 2022, "2022-12")[0]).toMatchObject({ now: 110, before: 100, from: "2022-12" })
+    expect(compareYears(began, services, 2022, "2022-06")[0]).toMatchObject({ now: 660, before: 0, from: null })
+  })
+  it("leaves out what only one of them has", () => {
+    const against = againstYear(bills, services, 2026, "2026-02", 2023)
+    expect(against).toMatchObject({ now: 24, before: 5 })
+    expect(against!.skipped.map((s) => s.id)).toEqual([2])
+  })
+})
+
 describe("insights", () => {
   const overview = (services: Service[], bills: Bill[]): Overview => ({
     today: "2026-06-15", currency: "$", household: { id: 1, name: "Home", description: "", currency: "$", place: null }, services, bills, plans: [], readings: [], daily: [], notes: {}, metered: {},
@@ -91,13 +110,13 @@ describe("years against each other", () => {
   const data: Overview = { today: "2026-06-15", currency: "$", household: { id: 1, name: "Home", description: "", currency: "$", place: null }, services, bills, plans: [], readings: [], daily: [], notes: {}, metered: {} }
 
   it("counts only what both years have", () => {
-    const result = againstYearBefore(bills, services, 2026, "2026-06")!
+    const result = againstYear(bills, services, 2026, "2026-06")!
     expect(result).toMatchObject({ now: 240 + 650, before: 300 + 500 })
     expect([result.up?.service.id, result.down?.service.id, result.skipped.map((s) => s.id)]).toEqual([2, 1, [3]])
   })
   it("has nothing to say about a first year, or bills entered ahead", () => {
-    expect(againstYearBefore(bills, services, 2025, "2026-06")).toBeNull()
-    expect(againstYearBefore([...bills, bill(1, "2027-01", 9)], services, 2027, "2026-06")).toBeNull()
+    expect(againstYear(bills, services, 2025, "2026-06")).toBeNull()
+    expect(againstYear([...bills, bill(1, "2027-01", 9)], services, 2027, "2026-06")).toBeNull()
   })
   it("overlays stop where the newest year is complete", () => {
     const all = overlayYears(data, services.slice(0, 2), [2026, 2025])

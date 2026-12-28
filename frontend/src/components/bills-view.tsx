@@ -13,8 +13,8 @@ import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Textarea } from "@/components/ui/textarea"
 import { YearSelect } from "@/components/year-select"
 import { useChange } from "@/hooks/use-data"
-import { api, type Overview } from "@/lib/api"
-import { againstYearBefore, sum, usageByBill, type YearComparison } from "@/lib/costs"
+import { api, type Overview, type UsageMonth } from "@/lib/api"
+import { againstYear, sum, usageByBill, type YearComparison } from "@/lib/costs"
 import { formatChange, formatMoney, formatMonth, formatUsage, monthName } from "@/lib/format"
 
 const CELL = "block w-full rounded-sm px-1.5 py-1 text-right tabular-nums outline-none hover:bg-accent focus-visible:ring-3 focus-visible:ring-ring/50"
@@ -145,6 +145,7 @@ export function BillsView({ data, onAdd }: { data: Overview; onAdd: (t: BillTarg
                   {services.map((s) => (
                     <TableCell key={s.id} className="px-2.5 text-right tabular-nums">
                       {formatMoney(total((b) => b.service_id === s.id), data.currency)}
+                      <UsageTotal unit={s.unit} usage={bills.filter((b) => b.service_id === s.id).map((b) => usage.get(s.id)?.get(b.month))} />
                     </TableCell>
                   ))}
                   <TableCell className="text-right tabular-nums">{formatMoney(total(() => true), data.currency)}</TableCell>
@@ -170,10 +171,23 @@ export function BillsView({ data, onAdd }: { data: Overview; onAdd: (t: BillTarg
   )
 }
 
+/** What a service used all year, and for how many of its bills that is known when it isn't all of them. */
+function UsageTotal({ unit, usage }: { unit: string; usage: (UsageMonth | undefined)[] }) {
+  const known = usage.filter((u) => u != null)
+  if (!known.length) return null
+  return (
+    <span className="block text-xs font-normal text-muted-foreground">
+      {known.some((u) => u.estimated) && "~"}
+      {formatUsage(sum(known.map((u) => u.amount)), unit)}
+      {known.length < usage.length && <span className="block">{known.length} of {usage.length} bills</span>}
+    </span>
+  )
+}
+
 function YearStats({ data, year, total }: { data: Overview; year: number; total: number }) {
   const { currency } = data
   const before = year - 1
-  const against = againstYearBefore(data.bills, data.services, year, data.today.slice(0, 7))
+  const against = againstYear(data.bills, data.services, year, data.today.slice(0, 7))
   const lastYear = sum(data.bills.filter((b) => b.month.startsWith(`${before}-`)).map((b) => b.amount))
   const diff = against ? against.now - against.before : 0
   // the word joiner keeps a minus sign on the same line as its amount

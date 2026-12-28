@@ -49,21 +49,26 @@ export function totalsByMonth(bills: Bill[], services: Service[], months: string
 export const kindsIn = (rows: MonthTotals[]) => KINDS.filter((k) => rows.some((r) => r[k]))
 
 // --- comparing years -------------------------------------------------------------------
-export type YearComparison = { service: Service; now: number; before: number; through: string | null }
+export type YearComparison = { service: Service; now: number; before: number; through: string | null; /** Where both years start, when the service began partway through the earlier one */ from: string | null }
 
-/** Each service up to its latest bill this year, against the same months last year, so a bill that hasn't
- *  arrived yet doesn't look like money saved. Bills entered ahead, after `last`, don't count yet. */
-export function compareYears(bills: Bill[], services: Service[], year: number, last: string): YearComparison[] {
+/** Each service up to its latest bill in `year`, against the same months of an earlier one, so a bill that hasn't
+ *  arrived yet doesn't look like money saved. Nor does a service that began partway through the earlier year look
+ *  like it got dearer: both years then start at that month. Bills entered ahead, after `last`, don't count yet. */
+export function compareYears(bills: Bill[], services: Service[], year: number, last: string, earlier = year - 1): YearComparison[] {
   return services.flatMap((service) => {
     const mine = bills.filter((b) => b.service_id === service.id)
     const now = mine.filter((b) => b.month.startsWith(`${year}-`) && b.month <= last)
-    const before = mine.filter((b) => b.month.startsWith(`${year - 1}-`))
+    const before = mine.filter((b) => b.month.startsWith(`${earlier}-`))
     if (!now.length) return []
     const through = now.map((b) => b.month).sort().at(-1)!
-    const limit = addMonths(through, -12)
+    const limit = `${earlier}${through.slice(4)}`
+    const began = mine.map((b) => b.month).sort()[0]
+    const start = began.startsWith(`${earlier}-`) && began <= limit ? began.slice(4) : "-01"
+    const cut = now.filter((b) => b.month.slice(4) < start).length > 0
     return [{
       service, through,
-      now: sum(now.map((b) => b.amount)),
+      from: cut ? `${year}${start}` : null,
+      now: sum(now.filter((b) => b.month.slice(4) >= start).map((b) => b.amount)),
       before: sum(before.filter((b) => b.month <= limit).map((b) => b.amount)),
     }]
   })
@@ -145,7 +150,7 @@ export function lastMonths(data: Overview, services: Service[]) {
   return { latest, complete: waiting.length ? addMonths(latest, -1) : latest, waiting, problems }
 }
 
-// --- a year against the one before it ---------------------------------------------------
+// --- a year against an earlier one ---------------------------------------------------
 export type Against = {
   now: number
   before: number
@@ -156,13 +161,13 @@ export type Against = {
 }
 
 /** Only services billed in both years count, each for the same months. Null when there are none. */
-export function againstYearBefore(bills: Bill[], services: Service[], year: number, last: string): Against | null {
-  const compared = compareYears(bills, services, year, last).filter((c) => c.before)
+export function againstYear(bills: Bill[], services: Service[], year: number, last: string, earlier = year - 1): Against | null {
+  const compared = compareYears(bills, services, year, last, earlier).filter((c) => c.before)
   if (!compared.length) return null
   const diff = (c: YearComparison) => c.now - c.before
   const sorted = [...compared].sort((a, b) => diff(b) - diff(a))
   const both = new Set(compared.map((c) => c.service.id))
-  const billed = new Set(bills.filter((b) => b.month <= last && [year, year - 1].includes(Number(b.month.slice(0, 4)))).map((b) => b.service_id))
+  const billed = new Set(bills.filter((b) => b.month <= last && [year, earlier].includes(Number(b.month.slice(0, 4)))).map((b) => b.service_id))
   return {
     now: sum(compared.map((c) => c.now)),
     before: sum(compared.map((c) => c.before)),

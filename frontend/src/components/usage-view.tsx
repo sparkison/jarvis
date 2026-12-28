@@ -11,12 +11,12 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
+import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { YearSelect } from "@/components/year-select"
 import { useChange } from "@/hooks/use-data"
 import { api, type Overview, type Plan, type Service } from "@/lib/api"
-import { addMonths, costOf, monthsUpTo, planFor, spentPerTier, tierCosts } from "@/lib/costs"
+import { addMonths, costOf, monthsUpTo, planFor, spentPerTier, sum, tierCosts } from "@/lib/costs"
 import { formatDay, formatMoney, formatMonth, formatNumber, formatShortDay, formatUsage, monthName } from "@/lib/format"
 
 export function UsageView({ data }: { data: Overview }) {
@@ -122,6 +122,10 @@ function ServiceUsage({ data, service }: { data: Overview; service: Service }) {
 function UsageTable({ data, service, months, year }: { data: Overview; service: Service; months: string[]; year: number }) {
   const rows = data.metered[service.id].usage.filter((u) => months.includes(u.month))
   if (!rows.length) return <p className="text-muted-foreground">Nothing recorded for {year}.</p>
+  const totalOf = (values: (number | null)[]) => {
+    const known = values.filter((v) => v != null)
+    return known.length ? formatMoney(sum(known), data.currency) : ""
+  }
   return (
     <Table>
       <TableHeader>
@@ -161,6 +165,19 @@ function UsageTable({ data, service, months, year }: { data: Overview; service: 
           )
         })}
       </TableBody>
+      <TableFooter>
+        <TableRow>
+          <TableCell>
+            Total{rows.length < 12 && <span className="font-normal text-muted-foreground">, {rows.length} {rows.length > 1 ? "months" : "month"}</span>}
+          </TableCell>
+          <TableCell className="text-right tabular-nums">
+            {rows.some((u) => u.estimated) && "~"}
+            {formatNumber(sum(rows.map((u) => u.amount)), 1)}
+          </TableCell>
+          <TableCell className="text-right tabular-nums">{totalOf(rows.map((u) => u.bill))}</TableCell>
+          <TableCell className="text-right tabular-nums">{totalOf(rows.map((u) => u.expected))}</TableCell>
+        </TableRow>
+      </TableFooter>
     </Table>
   )
 }
