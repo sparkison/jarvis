@@ -3,7 +3,7 @@
 A self-hosted dashboard for what a household costs to run: utilities, water use, and any other regular bill. Runs as a single Docker container.
 
 - **Dashboard:** cost per month by service, this year against earlier ones, bills that haven't been entered, and jumps worth a look.
-- **Bills:** a year at a glance, one column per service. Select an amount to change it, or a gap to fill it in. Months can have notes.
+- **Bills:** a year at a glance, one column per service. Select an amount to change it, or a gap to fill it in. A bill that hardly changes can be repeated into later empty months. Months can have notes.
 - **Scan a bill:** choose a PDF or take a photo, and the service, month, amount, usage and rates are filled in to check before saving. Charges that follow usage, such as percentage riders and taxes, are counted into the price per unit, and one-time credits are left out. PDFs are read by the server and photos in the browser (a PDF reads far more reliably); bills aren't sent to anyone else. The file is kept with the bill.
 - **Rates:** fixed fees plus any number of tiers, each set with a start month, so old bills keep their old prices. Predicts bills, checks the ones that arrive, and answers "what would 15,000 gallons cost?"
 - **Billing cycle:** from meter readings, where the next bill is heading and how much is left before the next tier.

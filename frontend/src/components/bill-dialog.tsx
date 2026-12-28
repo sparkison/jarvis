@@ -50,6 +50,9 @@ function BillForm({ data, target, onClose }: { data: Overview; target: BillTarge
   const [draft, setDraft] = useState<Draft | null>(null)
   const [attachment, setAttachment] = useState<Blob | null>(null)
   const [saveRates, setSaveRates] = useState(false)
+  const [repeat, setRepeat] = useState(false)
+  const thisMonth = data.today.slice(0, 7)
+  const [through, setThrough] = useState(thisMonth)
   const file = useRef<HTMLInputElement>(null)
 
   const service = services.find((s) => s.id === serviceId)
@@ -61,6 +64,15 @@ function BillForm({ data, target, onClose }: { data: Overview; target: BillTarge
   // Moving an existing bill onto another would lose one of them.
   const updates = existing ? undefined : taken
   const blocked = !!existing && !!taken
+
+  // for bills that hardly change: the same amount in the empty months after this one
+  const canRepeat = !draft && validMonth(month) && month < thisMonth
+  const repeats = canRepeat && repeat
+  const throughOk = validMonth(through) && through > month && through <= thisMonth && through <= addMonths(month, 120)
+  const empty: string[] = []
+  if (repeats && throughOk)
+    for (let m = addMonths(month, 1); m <= through; m = addMonths(m, 1))
+      if (!data.bills.some((b) => b.service_id === serviceId && b.month === m)) empty.push(m)
 
   const rates = draft?.rates && draft.rates.unit === service?.unit ? draft.rates : null
   const lines = rates ? draft!.lines.filter((l) => l.unit === rates.unit) : []
@@ -92,6 +104,7 @@ function BillForm({ data, target, onClose }: { data: Overview; target: BillTarge
       })
       // the bill itself is saved by now, so trouble with the extras is told, not thrown
       try {
+        if (empty.length) await api.repeatBill({ service_id: service.id, after: month, through, amount: cost })
         if (attachment) await api.attach(id, attachment)
         if (saveRates && rates) {
           const starts = addMonths(month, -service.lag)
@@ -107,7 +120,7 @@ function BillForm({ data, target, onClose }: { data: Overview; target: BillTarge
       }
     },
     () => {
-      toast.success(`${service?.name} for ${formatMonth(month)} saved`)
+      toast.success(`${service?.name} for ${formatMonth(month)}${empty.length ? ` to ${formatMonth(through)}` : ""} saved`)
       onClose()
     },
   )
@@ -118,7 +131,7 @@ function BillForm({ data, target, onClose }: { data: Overview; target: BillTarge
       className="contents"
       onSubmit={(e: FormEvent) => {
         e.preventDefault()
-        if (valid && !blocked) save.mutate(undefined)
+        if (valid && !blocked && (!repeats || throughOk)) save.mutate(undefined)
       }}
     >
       <DialogHeader>
@@ -177,6 +190,26 @@ function BillForm({ data, target, onClose }: { data: Overview; target: BillTarge
       </div>
       <Field label="Note">{(id) => <Input id={id} value={note} maxLength={500} onChange={(e) => setNote(e.target.value)} />}</Field>
 
+      {canRepeat && (
+        <div className="flex flex-col gap-3">
+          <Label className="font-normal">
+            <Switch checked={repeat} onCheckedChange={setRepeat} /> Same amount in later months
+          </Label>
+          {repeat && (
+            <Field
+              label="Through"
+              hint={
+                !throughOk
+                  ? `Choose a month after ${formatMonth(month)}, up to ${formatMonth(thisMonth)} and at most ten years on.`
+                  : `Fills ${empty.length} empty ${empty.length === 1 ? "month" : "months"}. Months that already have a bill keep theirs.`
+              }
+            >
+              {(id) => <MonthInput id={id} value={through} onChange={setThrough} />}
+            </Field>
+          )}
+        </div>
+      )}
+
       {service && rates && validMonth(month) && (
         <div className="flex flex-col gap-2 rounded-lg border p-3 text-xs">
           <p className="text-muted-foreground">
@@ -229,7 +262,7 @@ function BillForm({ data, target, onClose }: { data: Overview; target: BillTarge
         <Button type="button" variant="outline" onClick={onClose}>
           Cancel
         </Button>
-        <Button type="submit" disabled={!valid || blocked || save.isPending || scan.isPending}>
+        <Button type="submit" disabled={!valid || blocked || (repeats && !throughOk) || save.isPending || scan.isPending}>
           {save.isPending && <Loader2 className="animate-spin" />} Save
         </Button>
       </DialogFooter>

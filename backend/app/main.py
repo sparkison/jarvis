@@ -214,6 +214,32 @@ def add_bill(body: BillIn):
     return {"id": bill_id}
 
 
+class RepeatIn(BaseModel):
+    service_id: int
+    after: Month
+    through: Month
+    amount: Money
+
+
+@app.post("/api/bills/repeat", dependencies=ADMIN)
+def repeat_bill(body: RepeatIn):
+    """The same amount in every empty month after one, for bills that hardly change. Months with a bill keep theirs."""
+    found("services", body.service_id)
+    if body.through > date.today().isoformat()[:7]:
+        raise HTTPException(422, "Bills can’t be repeated into the future")
+    if body.through > months.add(body.after, 120):
+        raise HTTPException(422, "That’s more than ten years of bills")
+    added, month = 0, months.add(body.after, 1)
+    with db.transaction():
+        while month <= body.through:
+            added += db.execute(
+                "INSERT OR IGNORE INTO bills (service_id, month, amount, source) VALUES (?, ?, ?, 'manual')",
+                (body.service_id, month, body.amount),
+            )
+            month = months.add(month, 1)
+    return {"added": added}
+
+
 @app.put("/api/bills/{bill_id}", dependencies=ADMIN)
 def edit_bill(bill_id: int, body: BillIn):
     before, service = found("bills", bill_id), found("services", body.service_id)

@@ -149,6 +149,7 @@ export const api = {
     request(`/api/bills/${id}/file`, { method: "PUT", body: file, headers: { "Content-Type": "application/octet-stream" } }),
   scanPdf: (file: Blob) =>
     request<Draft>("/api/scan/pdf", { method: "POST", body: file, headers: { "Content-Type": "application/pdf" } }),
+  repeatBill: (b: { service_id: number; after: string; through: string; amount: number }) => send<{ added: number }>("POST", "/api/bills/repeat", b),
   scanText: (text: string) => send<Draft>("POST", "/api/scan/text", { text }),
 
   savePlan: ({ id, ...p }: Omit<Plan, "id"> & { id?: number }) =>

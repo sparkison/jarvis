@@ -54,6 +54,20 @@ def test_usage_belongs_to_the_month_before_when_bills_come_late():
     ]
 
 
+def test_repeating_a_bill_fills_only_empty_months():
+    s = service("internet")
+    client.post("/api/bills", json={"service_id": s["id"], "month": "2024-11", "amount": 70})
+    client.post("/api/bills", json={"service_id": s["id"], "month": "2025-01", "amount": 85})
+    body = {"service_id": s["id"], "after": "2024-11", "through": "2025-02", "amount": 70}
+    assert client.post("/api/bills/repeat", json=body).json() == {"added": 2}
+    assert client.post("/api/bills/repeat", json=body).json() == {"added": 0}
+    bills = {b["month"]: b["amount"] for b in client.get("/api/overview").json()["bills"]}
+    assert bills == {"2024-11": 70, "2024-12": 70, "2025-01": 85, "2025-02": 70}
+    for through in ("2999-01", "2025-13"):
+        assert client.post("/api/bills/repeat", json={**body, "through": through}).status_code == 422
+    assert client.post("/api/bills/repeat", json={**body, "after": "1990-01"}).status_code == 422
+
+
 @pytest.mark.parametrize("change", [
     {"month": "2026-13"}, {"amount": "NaN"}, {"usage": -1}, {"service_id": 9999},
 ])
