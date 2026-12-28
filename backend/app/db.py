@@ -52,6 +52,7 @@ CREATE TABLE IF NOT EXISTS bills (
   note         TEXT NOT NULL DEFAULT '',
   source       TEXT NOT NULL,          -- 'sheet' | 'manual' | 'scan'
   file         TEXT,                   -- name in DATA_DIR/bills
+  added_at     INTEGER,                -- when it was entered; NULL if imported, repeated or from before this was kept
   UNIQUE (service_id, month)
 );
 CREATE TABLE IF NOT EXISTS usage (
@@ -102,6 +103,8 @@ class Database:
             self._add_households(path)
             self._conn.execute("PRAGMA foreign_keys=ON")
             self._conn.executescript(SCHEMA)
+            if "added_at" not in {c["name"] for c in self.query("PRAGMA table_info(bills)")}:
+                self._conn.execute("ALTER TABLE bills ADD COLUMN added_at INTEGER")
 
     def _add_households(self, path: Path) -> None:
         """Databases from before there were several households: everything in them belongs to the first."""

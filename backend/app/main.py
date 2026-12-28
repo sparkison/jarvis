@@ -2,6 +2,7 @@ import asyncio
 import json
 import logging
 import sqlite3
+import time
 from datetime import date
 from typing import Annotated, Literal
 
@@ -11,7 +12,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, StringConstraints, model_validator
 
-from . import config, cycles, kinds, meter, months, rates, scan, weather
+from . import config, cycles, kinds, meter, months, rates, scan, summary, weather
 from . import sheet as sheets
 from .auth import COOKIE, MAX_AGE, Auth
 from .db import Database
@@ -42,6 +43,8 @@ app = FastAPI(title="Jarvis", docs_url=None, redoc_url=None, openapi_url=None)
 async def private_mode(request: Request, call_next):
     """With PRIVATE on, no data leaves without the password. Page files hold no data, so they still load."""
     path = request.url.path
+    if path == "/api/summary" and auth.is_manager(request):
+        return await call_next(request)
     if config.PRIVATE and path.startswith("/api/") and path not in PUBLIC_API and not auth.authenticated(request):
         return JSONResponse({"detail": "This dashboard is locked."}, 401)
     return await call_next(request)
@@ -112,6 +115,18 @@ def overview(household: Annotated[int | None, Query()] = None):
         "notes": {n["month"]: n["text"] for n in db.query("SELECT * FROM notes WHERE household_id = ?", (home["id"],))},
         "metered": metered,
     }
+
+
+@app.get("/api/summary")
+def manager_summary():
+    """A few lines about every household, for dash-manager's page."""
+    today, parts = date.today().isoformat(), []
+    for home in db.households():
+        services = db.query("SELECT * FROM services WHERE household_id = ? ORDER BY id", (home["id"],))
+        bills = db.query("SELECT * FROM bills WHERE service_id IN (SELECT id FROM services WHERE household_id = ?)",
+                         (home["id"],))
+        parts.append((home["name"], summary.household(home, services, bills, today)))
+    return summary.combine(parts)
 
 
 def monthly_usage(service: dict, usage: list[dict], bills: list[dict], plans: list[dict]) -> list[dict]:
@@ -295,7 +310,7 @@ def add_bill(body: BillIn):
     service = found("services", body.service_id)
     with db.transaction():
         check_free(service, body.month)
-        bill_id = db.insert("bills", body.model_dump(exclude={"usage"}))
+        bill_id = db.insert("bills", {**body.model_dump(exclude={"usage"}), "added_at": int(time.time())})
         if body.usage is not None and service["unit"]:
             db.set_usage(service["id"], usage_month(service, body.month), body.usage, body.source)
     return {"id": bill_id}
