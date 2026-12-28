@@ -153,8 +153,9 @@ export function YearsChart({ years, currency }: { years: { year: number; months:
 
 export type OverlayYear = { year: number; months: (number | null)[]; color: string }
 
-/** Whole years as equals, the first one a little heavier. Gaps are bridged, since some bills come quarterly. */
-export function OverlayChart({ years, currency }: { years: OverlayYear[]; currency: string }) {
+/** Whole years as equals, the first one a little heavier. Costs bridge their gaps, since some bills come quarterly;
+ *  a month without usage only means it wasn't entered, so there the line stops. */
+export function OverlayChart({ years, bridge, format, axis }: { years: OverlayYear[]; bridge: boolean; format: (v: number) => string; axis?: (v: number) => string }) {
   const data = Array.from({ length: 12 }, (_, i) => ({
     month: `2026-${String(i + 1).padStart(2, "0")}`,
     ...Object.fromEntries(years.map((y) => [`y${y.year}`, y.months[i]])),
@@ -164,7 +165,7 @@ export function OverlayChart({ years, currency }: { years: OverlayYear[]; curren
       <LineChart data={data} margin={{ left: 0, right: 8, top: 8 }} accessibilityLayer>
         <CartesianGrid vertical={false} strokeOpacity={0.6} />
         <XAxis dataKey="month" {...TICK} minTickGap={8} tickFormatter={(m: string) => monthName(m)} />
-        <YAxis {...TICK} width={52} tickFormatter={(v: number) => `${currency}${compact(v)}`} />
+        <YAxis {...TICK} width={52} tickFormatter={axis ?? compact} />
         <ChartTooltip
           content={({ active, payload, label }) => {
             if (!active || !payload?.length) return null
@@ -178,7 +179,7 @@ export function OverlayChart({ years, currency }: { years: OverlayYear[]; curren
                 rows={[
                   ...years.flatMap((y) => {
                     const value = y.months[i]
-                    return value == null ? [] : [{ label: String(y.year), value: formatMoney(value, currency), color: y.color }]
+                    return value == null ? [] : [{ label: String(y.year), value: format(value), color: y.color }]
                   }),
                   ...(change ? [{ label: "Change", value: change }] : []),
                 ]}
@@ -194,7 +195,7 @@ export function OverlayChart({ years, currency }: { years: OverlayYear[]; curren
             stroke={y.color}
             strokeWidth={y === years[0] ? 3 : 2}
             dot={{ r: 3, fill: y.color, stroke: "var(--card)", strokeWidth: 1 }}
-            connectNulls
+            connectNulls={bridge}
             isAnimationActive={false}
           />
         ))}

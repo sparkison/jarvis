@@ -14,8 +14,8 @@ import { Textarea } from "@/components/ui/textarea"
 import { YearSelect } from "@/components/year-select"
 import { useChange } from "@/hooks/use-data"
 import { api, type Overview } from "@/lib/api"
-import { againstYearBefore, sum, type YearComparison } from "@/lib/costs"
-import { formatChange, formatMoney, formatMonth, monthName } from "@/lib/format"
+import { againstYearBefore, sum, usageByBill, type YearComparison } from "@/lib/costs"
+import { formatChange, formatMoney, formatMonth, formatUsage, monthName } from "@/lib/format"
 
 const CELL = "block w-full rounded-sm px-1.5 py-1 text-right tabular-nums outline-none hover:bg-accent focus-visible:ring-3 focus-visible:ring-ring/50"
 
@@ -30,6 +30,7 @@ export function BillsView({ data, onAdd }: { data: Overview; onAdd: (t: BillTarg
   // retired services still show in the years they were paid
   const services = data.services.filter((s) => bills.some((b) => b.service_id === s.id) || (s.active && year >= thisYear))
   const cell = new Map(bills.map((b) => [`${b.service_id}:${b.month}`, b]))
+  const usage = new Map(services.filter((s) => s.unit).map((s) => [s.id, usageByBill(data, s)]))
   const months = Array.from({ length: 12 }, (_, i) => `${year}-${String(i + 1).padStart(2, "0")}`)
   const total = (match: (b: Overview["bills"][number]) => boolean) => sum(bills.filter(match).map((b) => b.amount))
 
@@ -88,13 +89,15 @@ export function BillsView({ data, onAdd }: { data: Overview; onAdd: (t: BillTarg
                       <TableCell className="sticky left-0 bg-card font-medium">{monthName(month)}</TableCell>
                       {services.map((s) => {
                         const bill = cell.get(`${s.id}:${month}`)
+                        const used = usage.get(s.id)?.get(month)
+                        const usedText = used && `${used.estimated ? "~" : ""}${formatUsage(used.amount, s.unit)}`
                         return (
                           <TableCell key={s.id} className="p-1">
                             <button
                               type="button"
                               className={CELL}
                               title={bill?.note || undefined}
-                              aria-label={bill ? `Edit ${s.name}, ${formatMonth(month)}: ${formatMoney(bill.amount, data.currency)}` : `Add ${s.name}, ${formatMonth(month)}`}
+                              aria-label={bill ? `Edit ${s.name}, ${formatMonth(month)}: ${formatMoney(bill.amount, data.currency)}${s.unit ? `, ${usedText ?? `no ${s.unit} entered`}` : ""}` : `Add ${s.name}, ${formatMonth(month)}`}
                               onClick={() => onAdd({ serviceId: s.id, month })}
                             >
                               {bill ? (
@@ -104,6 +107,17 @@ export function BillsView({ data, onAdd }: { data: Overview; onAdd: (t: BillTarg
                                 </span>
                               ) : (
                                 <span className="text-muted-foreground/50">–</span>
+                              )}
+                              {bill && s.unit && (
+                                <span className="block text-xs">
+                                  {usedText ? (
+                                    <span className="text-muted-foreground">{usedText}</span>
+                                  ) : (
+                                    <span className="rounded-full border border-dashed border-amber-600/60 px-1.5 text-amber-700 dark:border-amber-400/50 dark:text-amber-400">
+                                      no {s.unit}
+                                    </span>
+                                  )}
+                                </span>
                               )}
                             </button>
                           </TableCell>
@@ -140,7 +154,10 @@ export function BillsView({ data, onAdd }: { data: Overview; onAdd: (t: BillTarg
             </Table>
           </CardContent>
         </Card>
-        <p className="text-xs text-muted-foreground">Select an amount to change it, or a dash to add one.</p>
+        <p className="text-xs text-muted-foreground">
+          Select an amount to change it or its usage, or a dash to add a bill.
+          {[...usage.values()].some((u) => months.some((m) => u.get(m)?.estimated)) && " Usage with a ~ is worked out from the bill and the rates."}
+        </p>
         </>
       )}
 

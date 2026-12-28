@@ -13,6 +13,13 @@ export function formatUsage(value: number | null | undefined, unit: string): str
   return value == null ? "—" : `${formatNumber(value, value < 100 ? 1 : 0)} ${unit}`
 }
 
+/** A price per unit, with the extra digits that something like $0.147 per kWh needs */
+export const formatPrice = (value: number | null | undefined, currency = "$") =>
+  value == null ? "—" : value < 1 ? `${currency}${value.toLocaleString(undefined, { minimumFractionDigits: 3, maximumFractionDigits: 3 })}` : formatMoney(value, currency)
+
+/** "+$12", "−$4", "$0" */
+export const formatSigned = (value: number, currency = "$") => `${Math.round(value) > 0 ? "+" : ""}${formatMoney(Math.round(value) || 0, currency, false)}`
+
 /** "+12%", "−4%", or null when there's nothing to compare with */
 export function formatChange(now: number, before: number): string | null {
   if (!before) return null

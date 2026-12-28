@@ -11,7 +11,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import type { Overview } from "@/lib/api"
-import { compareYears, lastMonths, monthsUpTo, sum, totalsByMonth } from "@/lib/costs"
+import { compareYears, explainChange, lastMonths, monthsUpTo, sum, totalsByMonth } from "@/lib/costs"
 import { formatChange, formatDay, formatMoney, formatMonth, formatUsage, monthName } from "@/lib/format"
 
 export function DashboardView({
@@ -204,18 +204,28 @@ export function DashboardView({
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {comparison.map((c) => (
-                  <TableRow key={c.service.id}>
-                    <TableCell>
-                      <span className="flex items-center gap-2">
-                        <KindIcon kind={c.service.kind} /> {c.service.name}
-                      </span>
-                    </TableCell>
-                    <TableCell className="text-right tabular-nums">{formatMoney(c.now, currency)}</TableCell>
-                    <TableCell className="text-right text-muted-foreground tabular-nums">{formatMoney(c.before, currency)}</TableCell>
-                    <TableCell className="text-right tabular-nums">{formatChange(c.now, c.before) ?? "new"}</TableCell>
-                  </TableRow>
-                ))}
+                {comparison.map((c) => {
+                  const why = c.through && explainChange(data, c.service, year, year - 1, Number(c.through.slice(5)))
+                  return (
+                    <TableRow key={c.service.id}>
+                      <TableCell>
+                        <span className="flex items-center gap-2">
+                          <KindIcon kind={c.service.kind} /> {c.service.name}
+                        </span>
+                        {why && (
+                          <span className="block pl-6 text-xs text-muted-foreground">
+                            {c.service.unit} {formatChange(why.now.used, why.before.used)}, price{" "}
+                            {formatChange(why.now.cost / why.now.used, why.before.cost / why.before.used)}
+                            {why.months < Number(c.through!.slice(5)) && ` (${why.months} mo.)`}
+                          </span>
+                        )}
+                      </TableCell>
+                      <TableCell className="text-right tabular-nums">{formatMoney(c.now, currency)}</TableCell>
+                      <TableCell className="text-right text-muted-foreground tabular-nums">{formatMoney(c.before, currency)}</TableCell>
+                      <TableCell className="text-right tabular-nums">{formatChange(c.now, c.before) ?? "new"}</TableCell>
+                    </TableRow>
+                  )
+                })}
               </TableBody>
               <TableFooter>
                 <TableRow>

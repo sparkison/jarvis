@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest"
 
 import type { Bill, Overview, Plan, Service } from "@/lib/api"
-import { addMonths, againstYearBefore, compareYears, costOf, insights, monthsUpTo, overlayYears, planFor, spentPerTier, tierCosts, totalsByMonth } from "@/lib/costs"
+import { addMonths, againstYearBefore, compareYears, costOf, explainChange, insights, monthsUpTo, overlayYears, planFor, priceUnit, spentPerTier, tierCosts, totalsByMonth } from "@/lib/costs"
 
 const service = (id: number, kind: Service["kind"], extra: Partial<Service> = {}): Service => ({
   id, kind, name: kind, provider: "", unit: "", lag: 0, utility: true, active: true, ...extra,
@@ -108,5 +108,38 @@ describe("years against each other", () => {
   })
   it("tells which services a year lacks", () => {
     expect(overlayYears(data, services, [2026, 2025]).missing).toEqual([{ name: "internet", years: [2026] }])
+  })
+})
+
+describe("more use or higher prices", () => {
+  const power = service(1, "electricity", { unit: "kWh" })
+  const used = (month: string, amount: number, estimated = false) => ({ month, amount, estimated, bill: null, expected: null })
+  const make = (s: Service, bills: Bill[], usage: ReturnType<typeof used>[], plans: Plan[] = []) =>
+    ({ today: "2026-12-28", currency: "$", services: [s], bills, plans, metered: { [s.id]: { usage, cycles: [], current: null } } }) as unknown as Overview
+
+  it("splits by the average price without rates", () => {
+    const data = make(power, [bill(1, "2025-01", 100), bill(1, "2026-01", 180), bill(1, "2026-02", 999)], [used("2025-01", 1000), used("2026-01", 1200), used("2026-02", 5000)])
+    expect(explainChange(data, power, 2026, 2025, 12)).toMatchObject({ months: 1, fromUsage: 20, fromPrice: 60, byRates: false, now: { cost: 180, used: 1200 } })
+  })
+  it("knows a pure price rise and pure extra use", () => {
+    const same = make(power, [bill(1, "2025-01", 100), bill(1, "2026-01", 130)], [used("2025-01", 1000), used("2026-01", 1000)])
+    expect(explainChange(same, power, 2026, 2025, 12)).toMatchObject({ fromUsage: 0, fromPrice: 30 })
+  })
+  it("uses the earlier rates, so fees and tiers aren't taken for price, and minds the lag", () => {
+    const water = service(1, "water", { unit: "gal", lag: 1 })
+    // the same rates in both years: going from 4,000 to 8,000 gal is all usage, though the average price drops
+    const bills = [bill(1, "2025-06", 112.9), bill(1, "2026-06", 168.36)]
+    const data = make(water, bills, [used("2025-05", 4000), used("2026-05", 8000)], [plan])
+    const found = explainChange(data, water, 2026, 2025, 6)!
+    expect(found).toMatchObject({ byRates: true, fromPrice: 0 })
+    expect(found.fromUsage).toBeCloseTo(55.46, 2)
+    expect(explainChange(data, water, 2026, 2025, 5)).toBeNull()
+  })
+  it("has nothing to say without usage in both years", () => {
+    expect(explainChange(make(power, [bill(1, "2025-01", 100), bill(1, "2026-01", 130)], [used("2026-01", 1000)]), power, 2026, 2025, 12)).toBeNull()
+  })
+  it("names what a price is per", () => {
+    const of = (unit: string) => { const s = service(1, "gas", { unit }); return priceUnit(make(s, [], []), s) }
+    expect(["kWh", "therms", "gal", "CCF"].map(of)).toEqual(["kWh", "therm", "1,000 gal", "CCF"])
   })
 })

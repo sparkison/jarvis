@@ -1,6 +1,6 @@
 import type { Bill, Kind, Overview, Plan, Service, UsageMonth } from "@/lib/api"
 import { KINDS } from "@/lib/api"
-import { formatChange, formatMoney, formatMonth, formatUsage, monthName } from "@/lib/format"
+import { formatChange, formatMoney, formatMonth, formatNumber, formatUsage, monthName } from "@/lib/format"
 
 export function addMonths(month: string, n: number): string {
   const [y, m] = month.split("-").map(Number)
@@ -194,4 +194,58 @@ export function overlayYears(data: Overview, services: Service[], wanted: number
     return without.length && without.length < shown.length ? [{ name: s.name, years: without }] : []
   })
   return { years, end: shown.includes(Number(complete.slice(0, 4))) ? Number(complete.slice(5)) : 12, months, missing }
+}
+
+// --- more use, or higher prices? ---------------------------------------------------------
+/** What was used for each bill, by the month of the bill, which can come after the month of use. */
+export const usageByBill = (data: Overview, service: Service) =>
+  new Map((service.unit ? (data.metered[service.id]?.usage ?? []) : []).map((u) => [addMonths(u.month, service.lag), u]))
+
+/** How many units a price is quoted for: water is priced per 1,000 gal, since one costs a fraction of a cent. */
+export const pricedPer = (data: Overview, service: Service) =>
+  data.plans.filter((p) => p.service_id === service.id).at(-1)?.per ?? (/^(gal|l|liters?|litres?)$/i.test(service.unit) ? 1000 : 1)
+
+/** What a price is per: "kWh", "therm" or "1,000 gal" */
+export function priceUnit(data: Overview, service: Service): string {
+  const per = pricedPer(data, service)
+  return per === 1 ? service.unit.replace(/([a-z]{3,})s$/, "$1") : `${formatNumber(per)} ${service.unit}`
+}
+
+export type Explained = {
+  service: Service
+  /** How many months both years have a bill and its usage for. Everything here is about those. */
+  months: number
+  now: { cost: number; used: number }
+  before: { cost: number; used: number }
+  /** The two add up to the difference in cost */
+  fromUsage: number
+  fromPrice: number
+  /** Worked out with the earlier year's rates, so fees and tiers are told apart; else with its average price */
+  byRates: boolean
+  /** Some usage was itself worked out from bills */
+  estimated: boolean
+}
+
+/** Splits the difference between two years, over their months up to `last` (1 to 12). Null when no month has usage in both. */
+export function explainChange(data: Overview, service: Service, year: number, before: number, last: number): Explained | null {
+  const bills = new Map(data.bills.filter((b) => b.service_id === service.id).map((b) => [b.month, b.amount]))
+  const usage = usageByBill(data, service)
+  const plans = data.plans.filter((p) => p.service_id === service.id)
+  const pairs = Array.from({ length: last }, (_, i) => `-${String(i + 1).padStart(2, "0")}`).flatMap((m) => {
+    const [a, b] = [bills.get(year + m), bills.get(before + m)]
+    const [ua, ub] = [usage.get(year + m), usage.get(before + m)]
+    return a != null && b != null && ua && ub ? [{ a, b, ua, ub, plan: planFor(plans, ub.month) }] : []
+  })
+  const now = { cost: sum(pairs.map((p) => p.a)), used: sum(pairs.map((p) => p.ua.amount)) }
+  const then = { cost: sum(pairs.map((p) => p.b)), used: sum(pairs.map((p) => p.ub.amount)) }
+  if (!now.used || !then.used) return null
+  const byRates = pairs.every((p) => p.plan)
+  const fromUsage = byRates
+    ? sum(pairs.map((p) => costOf(p.plan!, p.ua.amount) - costOf(p.plan!, p.ub.amount)))
+    : sum([(now.used - then.used) * (then.cost / then.used)])
+  return {
+    service, months: pairs.length, now, before: then, fromUsage, byRates,
+    fromPrice: sum([now.cost - then.cost - fromUsage]),
+    estimated: pairs.some((p) => p.ua.estimated || p.ub.estimated),
+  }
 }
