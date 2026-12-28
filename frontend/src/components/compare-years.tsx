@@ -1,6 +1,6 @@
 import { useState } from "react"
 
-import { type OverlayYear, OverlayChart } from "@/components/charts"
+import { DifferenceChart, type OverlayYear, OverlayChart } from "@/components/charts"
 import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow } from "@/components/ui/table"
@@ -56,6 +56,9 @@ export function CompareYears({ data, year }: { data: Overview; year: number }) {
   const through = end < 12 ? `Jan to ${monthName(MONTHS[end - 1])}` : null
   const base = shown[0]?.year === year ? totals[0] : null
   // a year without bills, or the one that's compared, doesn't use up its place
+  const withUnit = (v: number) => (view === "usage" ? `${format(v)} ${counted!.unit}` : format(v))
+  // only worth drawing when some month can be set against another year's
+  const differs = shown[0]?.year === year && shown.slice(1).some((y) => y.months.some((v, i) => i < end && v != null && shown[0].months[i] != null))
   const isFree = (y: number | null) => y === null || !others.includes(y)
   const full = !places.some(isFree)
 
@@ -130,9 +133,25 @@ export function CompareYears({ data, year }: { data: Overview; year: number }) {
               <OverlayChart
                 years={shown}
                 bridge={view === "cost"}
-                format={(v) => (view === "usage" ? `${format(v)} ${counted!.unit}` : format(v))}
+                format={withUnit}
                 axis={view === "usage" ? undefined : (v) => `${data.currency}${formatNumber(v, view === "price" ? 2 : 0)}`}
               />
+              {differs && (
+                <section aria-label={`Difference in ${view} per month`} className="flex flex-col gap-2">
+                  <div>
+                    <h3 className="font-medium">The difference each month</h3>
+                    <p className="text-sm text-muted-foreground">
+                      Above the line, {year} {view === "cost" ? "cost more" : view === "usage" ? `used more ${counted!.name.toLowerCase()}` : `had a higher price per ${unit}`}. Below it, {view === "price" ? "a lower one" : "less"}.
+                    </p>
+                  </div>
+                  <DifferenceChart
+                    years={shown}
+                    end={end}
+                    format={withUnit}
+                    axis={(v) => (view === "usage" ? formatNumber(v, 1) : `${data.currency}${formatNumber(v, view === "price" ? 3 : 0)}`)}
+                  />
+                </section>
+              )}
               {base === null && <p className="text-sm text-muted-foreground">{year} has no finished months here yet.</p>}
               {missing.length > 0 && (
                 <p className="text-xs text-muted-foreground">

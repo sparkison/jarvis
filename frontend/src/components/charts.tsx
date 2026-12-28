@@ -1,4 +1,4 @@
-import { Bar, BarChart, CartesianGrid, Line, LineChart, XAxis, YAxis } from "recharts"
+import { Bar, BarChart, CartesianGrid, Line, LineChart, ReferenceLine, XAxis, YAxis } from "recharts"
 
 import { type ChartConfig, ChartContainer, ChartTooltip } from "@/components/ui/chart"
 import type { Kind } from "@/lib/api"
@@ -201,6 +201,51 @@ export function OverlayChart({ years, bridge, format, axis }: { years: OverlayYe
         ))}
       </LineChart>
     </ChartContainer>
+  )
+}
+
+/** How far the first year is above or below each of the others, month by month. Bars keep the color of the year
+ *  they compare with; months that either year lacks have none. */
+export function DifferenceChart({ years, end, format, axis }: { years: OverlayYear[]; end: number; format: (v: number) => string; axis: (v: number) => string }) {
+  const [first, ...others] = years
+  const signed = (v: number, text: (v: number) => string) => `${v > 0 ? "+" : v < 0 ? "−" : ""}${text(Math.abs(v))}`
+  const gap = (y: OverlayYear, i: number) => {
+    const [a, b] = [first.months[i], y.months[i]]
+    return i < end && a != null && b != null ? a - b : null
+  }
+  const data = Array.from({ length: 12 }, (_, i) => ({
+    month: `2026-${String(i + 1).padStart(2, "0")}`,
+    ...Object.fromEntries(others.map((y) => [`y${y.year}`, gap(y, i)])),
+  }))
+  return (
+    <>
+      <ChartContainer config={{}} className="aspect-auto h-52 w-full">
+        <BarChart data={data} margin={{ left: 0, right: 8, top: 8 }} barGap={2} accessibilityLayer>
+          <CartesianGrid vertical={false} strokeOpacity={0.6} />
+          <XAxis dataKey="month" {...TICK} minTickGap={8} tickFormatter={(m: string) => monthName(m)} />
+          <YAxis {...TICK} width={64} tickFormatter={(v: number) => signed(v, axis)} />
+          <ChartTooltip
+            cursor={{ fill: "var(--muted)", opacity: 0.6 }}
+            content={({ active, label }) => {
+              if (!active || !label) return null
+              const i = Number(String(label).slice(5)) - 1
+              const rows = others.flatMap((y) => {
+                const value = gap(y, i)
+                if (value == null) return []
+                const change = formatChange(first.months[i]!, y.months[i]!)
+                return [{ label: `Against ${y.year}`, value: `${signed(value, format)}${change ? ` (${change})` : ""}`, color: y.color }]
+              })
+              return rows.length ? <Tip title={`${monthName(String(label), "long")} ${first.year}`} rows={rows} /> : null
+            }}
+          />
+          {others.map((y) => (
+            <Bar key={y.year} dataKey={`y${y.year}`} fill={y.color} maxBarSize={others.length > 1 ? 14 : 24} radius={[4, 4, 0, 0]} isAnimationActive={false} />
+          ))}
+          <ReferenceLine y={0} stroke="var(--muted-foreground)" />
+        </BarChart>
+      </ChartContainer>
+      {others.length > 1 && <Legend items={others.map((y) => ({ label: `Against ${y.year}`, color: y.color }))} />}
+    </>
   )
 }
 
