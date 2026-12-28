@@ -76,7 +76,7 @@ export default function App() {
   return (
     <Tabs value={tab} onValueChange={(v) => setTab(v as Tab)} className="min-h-svh gap-0">
       <header className="sticky top-0 z-20 border-b bg-background/80 pt-[env(safe-area-inset-top)] backdrop-blur">
-        <div className="mx-auto flex h-14 max-w-screen-xl items-center gap-6 px-4">
+        <div className="mx-auto flex h-14 max-w-screen-2xl items-center gap-6 px-4">
           <div className="flex min-w-0 flex-1 items-center gap-3">
             <a
               href="#dashboard"
@@ -118,7 +118,7 @@ export default function App() {
         </div>
       </header>
 
-      <main className="mx-auto w-full max-w-screen-xl px-3 py-4 sm:px-4 sm:py-6">
+      <main className="mx-auto w-full max-w-screen-2xl px-3 py-4 sm:px-4 sm:py-6">
         {data ? (
           // keyed, so a year or service picked in one household doesn't carry over to the next
           <Fragment key={data.household.id}>
