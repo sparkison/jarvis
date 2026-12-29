@@ -151,44 +151,44 @@ const send = <T = unknown>(method: string, path: string, body?: unknown) =>
   request<T>(path, { method, body: body === undefined ? undefined : JSON.stringify(body) })
 
 export const api = {
-  overview: (household: number | null) => request<Overview>(household ? `/api/overview?household=${household}` : "/api/overview"),
-  saveNote: (household: number, month: string, text: string) => send("PUT", `/api/households/${household}/notes/${month}`, { text }),
+  overview: (household: number | null) => request<Overview>(household ? `api/overview?household=${household}` : "api/overview"),
+  saveNote: (household: number, month: string, text: string) => send("PUT", `api/households/${household}/notes/${month}`, { text }),
 
-  households: () => request<Household[]>("/api/households"),
+  households: () => request<Household[]>("api/households"),
   saveHousehold: async ({ id, ...h }: Omit<Household, "id"> & { id?: number }) =>
-    id ? (await send("PUT", `/api/households/${id}`, h), id) : (await send<{ id: number }>("POST", "/api/households", h)).id,
-  deleteHousehold: (id: number) => send("DELETE", `/api/households/${id}`),
-  places: (q: string) => request<Place[]>(`/api/places?${new URLSearchParams({ q })}`),
-  weather: (household: number) => request<Weather>(`/api/households/${household}/weather`),
+    id ? (await send("PUT", `api/households/${id}`, h), id) : (await send<{ id: number }>("POST", "api/households", h)).id,
+  deleteHousehold: (id: number) => send("DELETE", `api/households/${id}`),
+  places: (q: string) => request<Place[]>(`api/places?${new URLSearchParams({ q })}`),
+  weather: (household: number) => request<Weather>(`api/households/${household}/weather`),
 
   saveService: (household: number, { id, ...s }: Omit<Service, "id"> & { id?: number }) =>
-    id ? send("PUT", `/api/services/${id}`, s) : send("POST", `/api/households/${household}/services`, s),
-  deleteService: (id: number) => send("DELETE", `/api/services/${id}`),
+    id ? send("PUT", `api/services/${id}`, s) : send("POST", `api/households/${household}/services`, s),
+  deleteService: (id: number) => send("DELETE", `api/services/${id}`),
 
   saveBill: async (id: number | null, bill: BillIn) =>
-    id ? (await send("PUT", `/api/bills/${id}`, bill), id) : (await send<{ id: number }>("POST", "/api/bills", bill)).id,
-  deleteBill: (id: number) => send("DELETE", `/api/bills/${id}`),
+    id ? (await send("PUT", `api/bills/${id}`, bill), id) : (await send<{ id: number }>("POST", "api/bills", bill)).id,
+  deleteBill: (id: number) => send("DELETE", `api/bills/${id}`),
   attach: (id: number, file: Blob) =>
-    request(`/api/bills/${id}/file`, { method: "PUT", body: file, headers: { "Content-Type": "application/octet-stream" } }),
+    request(`api/bills/${id}/file`, { method: "PUT", body: file, headers: { "Content-Type": "application/octet-stream" } }),
   scanPdf: (household: number, file: Blob) =>
-    request<Draft>(`/api/households/${household}/scan/pdf`, { method: "POST", body: file, headers: { "Content-Type": "application/pdf" } }),
-  repeatBill: (b: { service_id: number; after: string; through: string; amount: number }) => send<{ added: number }>("POST", "/api/bills/repeat", b),
-  scanText: (household: number, text: string) => send<Draft>("POST", `/api/households/${household}/scan/text`, { text }),
+    request<Draft>(`api/households/${household}/scan/pdf`, { method: "POST", body: file, headers: { "Content-Type": "application/pdf" } }),
+  repeatBill: (b: { service_id: number; after: string; through: string; amount: number }) => send<{ added: number }>("POST", "api/bills/repeat", b),
+  scanText: (household: number, text: string) => send<Draft>("POST", `api/households/${household}/scan/text`, { text }),
 
   savePlan: ({ id, ...p }: Omit<Plan, "id"> & { id?: number }) =>
-    id ? send("PUT", `/api/plans/${id}`, p) : send("POST", "/api/plans", p),
-  deletePlan: (id: number) => send("DELETE", `/api/plans/${id}`),
+    id ? send("PUT", `api/plans/${id}`, p) : send("POST", "api/plans", p),
+  deletePlan: (id: number) => send("DELETE", `api/plans/${id}`),
 
-  addReading: (r: Omit<Reading, "id">) => send("POST", "/api/readings", r),
-  deleteReading: (id: number) => send("DELETE", `/api/readings/${id}`),
+  addReading: (r: Omit<Reading, "id">) => send("POST", "api/readings", r),
+  deleteReading: (id: number) => send("DELETE", `api/readings/${id}`),
   importMeter: (service_id: number, text: string) =>
-    send<{ days: number; total: number; column: string }>("POST", "/api/meter", { service_id, text }),
+    send<{ days: number; total: number; column: string }>("POST", "api/meter", { service_id, text }),
 
-  sheets: (household: number) => request<{ urls: string[] }>(`/api/households/${household}/sheets`),
+  sheets: (household: number) => request<{ urls: string[] }>(`api/households/${household}/sheets`),
   importSheets: (into: { household_id: number } | { new_household: string }, urls: string[]) =>
-    send<SheetImport>("POST", "/api/sheets", { ...into, urls }),
+    send<SheetImport>("POST", "api/sheets", { ...into, urls }),
 
-  auth: () => request<AuthStatus>("/api/auth"),
-  unlock: (password: string) => send<AuthStatus>("POST", "/api/auth/login", { password }),
-  lock: () => send<AuthStatus>("POST", "/api/auth/logout"),
+  auth: () => request<AuthStatus>("api/auth"),
+  unlock: (password: string) => send<AuthStatus>("POST", "api/auth/login", { password }),
+  lock: () => send<AuthStatus>("POST", "api/auth/logout"),
 }

@@ -248,7 +248,7 @@ function BillForm({ data, target, onClose }: { data: Overview; target: BillTarge
         </div>
       )}
       {existing?.file && (
-        <a href={`/api/bills/${existing.id}/file`} target="_blank" rel="noreferrer" className="flex items-center gap-2 text-sm underline underline-offset-4">
+        <a href={`api/bills/${existing.id}/file`} target="_blank" rel="noreferrer" className="flex items-center gap-2 text-sm underline underline-offset-4">
           <FileText className="size-4" /> Open the attached bill
         </a>
       )}

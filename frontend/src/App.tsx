@@ -66,7 +66,7 @@ export default function App() {
     return (
       <div className="flex min-h-svh items-center justify-center p-4">
         <div className="flex w-full max-w-xs flex-col items-center gap-6">
-          <img src="/favicon.svg" alt="" className="size-16" />
+          <img src="favicon.svg" alt="" className="size-16" />
           <h1 className="text-xl font-semibold">Jarvis</h1>
           <UnlockForm />
         </div>
@@ -83,7 +83,7 @@ export default function App() {
               aria-label="Jarvis: go to the dashboard"
               className="flex items-center gap-2 rounded-md font-semibold outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
             >
-              <img src="/favicon.svg" alt="" className="size-7" /> Jarvis
+              <img src="favicon.svg" alt="" className="size-7" /> Jarvis
             </a>
             {households.length > 1 && (
               <Select value={String(data?.household.id ?? household ?? households[0].id)} onValueChange={(v) => setHousehold(Number(v))}>

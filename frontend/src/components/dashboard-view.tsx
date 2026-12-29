@@ -73,7 +73,7 @@ export function DashboardView({
     return (
       <div className="flex flex-col items-center gap-4 rounded-xl border border-dashed p-12 text-center">
         {data.bills.length > 0 && scopeTabs}
-        <img src="/favicon.svg" alt="" className="size-14" />
+        <img src="favicon.svg" alt="" className="size-14" />
         <div>
           <div className="text-lg font-medium">No bills yet</div>
           <p className="text-sm text-muted-foreground">Import your history from Google Sheets, or start with your latest bill.</p>
