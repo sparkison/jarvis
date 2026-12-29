@@ -229,6 +229,49 @@ Amount Due $34.00"""
     assert d["usage"] == 100 and d["rates"] == {"unit": "kWh", "per_unit": 0.1, "fixed": 5.0, "credit": 0}
 
 
+# The layout of a real Black Hills bill, with made-up numbers: groups under headings with their sums, a tax that names
+# what it's a percentage of, and a history of past months in a column beside the charges
+GAS = """Black Hills Energy
+Bill date: 12/3/2026
+New charges: $43.23
+40 Total Billable Therms
+Delivery and distribution: Costs to bring energy to your address. $22.00
+Billing Details for 11/04/26 - 12/02/26, 28 days.
+Customer Charge $12.00
+Volumetric Charge 40 Therms @ $0.25000 $10.00
+GRSA Vol Charge 40 Therms @ $0.00 $0.00
+Energy supply: Cost of natural gas. $16.00
+Billing Details for 11/04/26 - 12/02/26, 28 days.
+GCA Commodity Cost 40 Therms @ $0.30000 $12.00
+GCA Upstream Cost 40 Therms @ $0.10000 $4.00
+Other costs: Credits, adjustments and other charges. $4.00
+DSMCA $1.00
+DSMCA 40 Therms @ $0.05000 $2.00
+EASBC $1.00
+Taxes and fees: Local and state taxes and fees. $1.23
+Franchise Fee $41.00 @ 3% $1.23
+Total charges this month $43.23"""
+GAS_RATES = {"unit": "therms", "per_unit": round(28 * 1.03 / 40, 6), "fixed": 14.39, "credit": 0}
+
+
+def test_headings_with_sums_dont_count_twice():
+    d = scan.parse(GAS, SERVICES)
+    assert (d["service_id"], d["amount"], d["month"], d["usage"]) == (2, 43.23, "2026-12", 40)
+    assert d["rates"] == GAS_RATES
+    assert {line["name"]: line["kind"] for line in d["lines"]}["Franchise Fee"] == "tax"
+    assert not any("supply" in line["name"] for line in d["lines"])
+    # still nothing when a charge was misread
+    assert scan.parse(GAS.replace("$0.30000 $12.00", "$0.30000 $17.00"), SERVICES)["rates"] is None
+
+
+def test_a_sidebar_between_the_charges_is_read_the_other_way():
+    woven = GAS.replace("DSMCA $1.00", "immediately and call 911 and then DSMCA $1.00")
+    woven = woven.replace("Customer", "Apr 28 thm Customer")
+    assert scan.parse(woven, SERVICES)["rates"] is None
+    d = scan.parse(woven, SERVICES, GAS)
+    assert d["rates"] == GAS_RATES and len(d["lines"]) == 9
+
+
 def test_hostile_text_is_read_quickly():
     began = time.monotonic()
     for text in ("a " * 100_000, "a 1 kWh " * 25_000, " " * 200_000, "\n".join(["Aa $1.00"] * 25_000)):

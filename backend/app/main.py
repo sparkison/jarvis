@@ -425,9 +425,9 @@ class ScanIn(BaseModel):
     text: Annotated[str, Field(max_length=200_000)]
 
 
-def draft(household_id: int, text: str) -> dict:
+def draft(household_id: int, text: str, written: str = "") -> dict:
     return scan.parse(text, db.query("SELECT * FROM services WHERE household_id = ? AND active = 1 ORDER BY id",
-                                     (household_id,)))
+                                     (household_id,)), written)
 
 
 @app.post("/api/households/{household_id}/scan/text", dependencies=ADMIN)
@@ -442,7 +442,7 @@ async def scan_pdf(household_id: int, request: Request):
     if file_type(data) != "pdf":
         raise HTTPException(415, "That isn’t a PDF")
     try:
-        return await asyncio.to_thread(lambda: draft(household_id, scan.pdf_text(data)))
+        return await asyncio.to_thread(lambda: draft(household_id, *scan.pdf_text(data)))
     except scan.ScanError as e:
         raise HTTPException(422, str(e)) from e
 

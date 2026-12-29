@@ -27,8 +27,8 @@ AMOUNTS = (
 CHARGE = r"(-? ?\$ ?-?[\d,]+\.\d{2}|-?[\d,]+\.\d{2})( CR\b)?(?: |$)"
 PER_UNIT = re.compile(  # Usage Charge 926 kWh $0.085700 $79.36
     rf"(\D[^$]{{2,60}}?) ([\d,]+(?:\.\d+)?) ?{UNIT} ?[@x×]? ?\$? ?(\d*\.\d{{2,7}}) {CHARGE}", re.I)
-PERCENT = re.compile(rf"([A-Z][^$%]{{2,50}}?)(?: \$?([\d,]+\.\d{{2}}))? (-?\d+(?:\.\d+)?) ?% {CHARGE}", re.I)
-FLAT = re.compile(rf"([A-Z][^$%\d]{{2,50}}?) {CHARGE}", re.I)
+PERCENT = re.compile(rf"([A-Z][^$%]{{2,50}}?)(?: \$?([\d,]+\.\d{{2}}))?(?: @)? (-?\d+(?:\.\d+)?) ?% {CHARGE}", re.I)
+FLAT = re.compile(rf"([A-Z][^$%\d]{{2,80}}?) {CHARGE}", re.I)
 # Charges without a rate beside them that still follow usage: "Clean Energy Plan Rev", "Fuel Rider"
 RIDER = re.compile(r"\b(adj|adjustment|rev|revenue|rider|surcharge)\b", re.I)
 MAX_LINE = 300
@@ -38,19 +38,23 @@ class ScanError(Exception):
     pass
 
 
-def pdf_text(data: bytes) -> str:
+def pdf_text(data: bytes) -> tuple[str, str]:
+    """The text as it's laid out, and in the order it was written. The first keeps the rows of a table together, but
+    also weaves a sidebar into them; the second keeps the sidebar apart, but can tear a row's columns off it."""
     try:
         reader = pypdf.PdfReader(io.BytesIO(data))
         if reader.is_encrypted and not reader.decrypt(""):
             raise ScanError("That PDF is password-protected")
-        text = "\n".join(p.extract_text(extraction_mode="layout") or "" for p in reader.pages[:MAX_PAGES])
+        pages = reader.pages[:MAX_PAGES]
+        text, written = ("\n".join(p.extract_text(extraction_mode=mode) or "" for p in pages)
+                         for mode in ("layout", "plain"))
     except ScanError:
         raise
     except Exception as e:  # pypdf raises all sorts on damaged files
         raise ScanError("Couldn't read that PDF") from e
     if len(text.strip()) < 40:
         raise ScanError("That PDF is a picture without text. Take a photo or screenshot of the page instead.")
-    return text
+    return text, written
 
 
 def tidy(text: str) -> str:
@@ -74,7 +78,8 @@ def parse_date(text: str) -> date | None:
     return None
 
 
-def parse(text: str, services: list[dict]) -> dict:
+def parse(text: str, services: list[dict], written: str = "") -> dict:
+    """`written`: the same text in another order, for the charges when they don't add up in `text`."""
     text = tidy(text)
     service = _service(text, services)
     sections = _charges(text)
@@ -82,7 +87,13 @@ def parse(text: str, services: list[dict]) -> dict:
     amount = _amount(text)
     start, end = _period(text)
     dated = _labelled_date(text, r"(?:statement|bill(?:ing)?|invoice) date") or end or _labelled_date(text, "due date")
-    usage, unit = _usage(text, lines, service["unit"] if service else "")
+    wanted = service["unit"] if service else ""
+    usage, unit = _usage(text, lines, wanted)
+    rates = _rates(sections, wanted, usage, amount)
+    if not rates and written:
+        others = _charges(tidy(written))
+        if rates := _rates(others, wanted, usage, amount):
+            lines = [line for s in others for line in s["lines"]]
     return {
         "service_id": service["id"] if service else None,
         "amount": amount,
@@ -90,7 +101,7 @@ def parse(text: str, services: list[dict]) -> dict:
         "period_start": start.isoformat() if start else None,
         "period_end": end.isoformat() if end else None,
         "usage": usage, "unit": unit, "lines": lines,
-        "rates": _rates(sections, service["unit"] if service else "", usage, amount),
+        "rates": rates,
     }
 
 
@@ -123,8 +134,11 @@ def _charges(text: str) -> list[dict]:
                     "amount": _signed(m[5], m[6]),
                 })
             elif m := PERCENT.match(row):
-                # a percentage of a named amount is a share of the energy charge; without one it's a tax on the lot
-                section["lines"].append({"name": m[1].strip(" .:-"), "kind": "usage" if m[2] else "tax",
+                # a percentage of a named amount is a share of the energy charge; without one, or of more than all
+                # the energy charges so far, it's a tax on the lot
+                energy = sum(line["amount"] for line in section["lines"] if line["kind"] == "usage")
+                share = m[2] and number(m[2]) <= energy + 0.01
+                section["lines"].append({"name": m[1].strip(" .:-"), "kind": "usage" if share else "tax",
                                          "percent": float(m[3]), "amount": _signed(m[4], m[5])})
             elif m := FLAT.match(row):
                 if re.match(r"sub-? ?total", m[1], re.I):
@@ -133,9 +147,31 @@ def _charges(text: str) -> list[dict]:
                     section["total"] = _signed(m[2], m[3])
                     break
                 section["lines"].append(_flat(m))
+        section["lines"] = _without_headings(section["lines"], section["total"])
         sections.append(section)
         i += 1
     return [{**s, "lines": [{**line, "unit": s["unit"]} for line in s["lines"]]} for s in sections]
+
+
+def _without_headings(lines: list[dict], total: float | None) -> list[dict]:
+    """Some bills group their charges, each group under a heading with its sum: "Energy supply $11.55". Those would
+    count twice. Only looked for when the charges come to more than the total, and only dropped if that settles it."""
+    def off(rows: list[dict]) -> bool:
+        return abs(sum(line["amount"] for line in rows) - total) > 0.05
+
+    if total is None or not off(lines):
+        return lines
+    kept, group = [], []
+    for line in reversed(lines):
+        # neither a quantity nor a percentage beside it, and exactly what the rows below it come to
+        plain = "quantity" not in line and "percent" not in line
+        if plain and group and abs(sum(g["amount"] for g in group) - line["amount"]) < 0.005:
+            group = []
+            continue
+        group.append(line)
+        kept.append(line)
+    kept.reverse()
+    return lines if off(kept) else kept
 
 
 def _signed(text: str, credit: str | None) -> float:
