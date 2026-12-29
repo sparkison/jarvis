@@ -40,3 +40,12 @@ export const formatDay = (date: string) =>
   toDate(date).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" })
 export const formatShortDay = (date: string) =>
   toDate(date).toLocaleDateString(undefined, { month: "short", day: "numeric" })
+
+/** "2026-12-28", in this browser's time zone */
+export const dayKey = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`
+
+/** 0 for Sunday, 1 for Monday: whatever is usual where this browser is from */
+export function firstWeekday(): number {
+  const locale = new Intl.Locale(navigator.language) as Intl.Locale & { getWeekInfo?: () => { firstDay: number }; weekInfo?: { firstDay: number } }
+  return ((locale.getWeekInfo?.() ?? locale.weekInfo)?.firstDay ?? 7) % 7
+}

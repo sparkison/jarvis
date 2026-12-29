@@ -1,6 +1,7 @@
 import { useState } from "react"
 import { parseNumber } from "@/lib/input"
 
+import { DatePicker } from "@/components/date-picker"
 import { Field } from "@/components/field"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
@@ -36,7 +37,7 @@ function ReadingForm({ data, service, onClose }: { data: Overview; service: Serv
       className="contents"
       onSubmit={(e) => {
         e.preventDefault()
-        if (amount != null && amount >= 0 && date) save.mutate(undefined)
+        if (amount != null && amount >= 0) save.mutate(undefined)
       }}
     >
       <DialogHeader>
@@ -45,7 +46,7 @@ function ReadingForm({ data, service, onClose }: { data: Overview; service: Serv
           {last ? `The last one was ${formatNumber(last.value)} ${service.unit} on ${formatDay(last.date)}.` : "The number on the meter’s counter."}
         </DialogDescription>
       </DialogHeader>
-      <Field label="Date">{(id) => <Input id={id} type="date" max={data.today} value={date} onChange={(e) => setDate(e.target.value)} />}</Field>
+      <Field label="Date">{(id) => <DatePicker id={id} today={data.today} value={date} onChange={setDate} />}</Field>
       <Field label={`Reading, in ${service.unit}`} hint={service.unit === "gal" ? "Whole gallons. If the meter shows thousands, 3083.65 is 3,083,650." : undefined}>
         {(id) => <Input id={id} inputMode="decimal" autoFocus value={value} onChange={(e) => setValue(e.target.value)} />}
       </Field>
@@ -58,7 +59,7 @@ function ReadingForm({ data, service, onClose }: { data: Overview; service: Serv
         <Switch checked={start} onCheckedChange={setStart} /> The bill was made up on this day
       </Label>
       <DialogFooter>
-        <Button type="submit" disabled={amount == null || !(amount >= 0) || !date || save.isPending}>
+        <Button type="submit" disabled={amount == null || !(amount >= 0) || save.isPending}>
           Save
         </Button>
       </DialogFooter>
