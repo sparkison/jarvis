@@ -4,7 +4,7 @@ import { parseNumber } from "@/lib/input"
 import { DatePicker } from "@/components/date-picker"
 import { Field } from "@/components/field"
 import { Button } from "@/components/ui/button"
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
+import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Switch } from "@/components/ui/switch"
@@ -46,18 +46,20 @@ function ReadingForm({ data, service, onClose }: { data: Overview; service: Serv
           {last ? `The last one was ${formatNumber(last.value)} ${service.unit} on ${formatDay(last.date)}.` : "The number on the meter’s counter."}
         </DialogDescription>
       </DialogHeader>
-      <Field label="Date">{(id) => <DatePicker id={id} today={data.today} value={date} onChange={setDate} />}</Field>
-      <Field label={`Reading, in ${service.unit}`} hint={service.unit === "gal" ? "Whole gallons. If the meter shows thousands, 3083.65 is 3,083,650." : undefined}>
-        {(id) => <Input id={id} inputMode="decimal" autoFocus value={value} onChange={(e) => setValue(e.target.value)} />}
-      </Field>
-      {amount != null && before && amount < before.value && (
-        <p role="alert" className="text-sm text-amber-700 dark:text-amber-400">
-          That’s lower than the reading before it. Is it in thousands?
-        </p>
-      )}
-      <Label className="font-normal">
-        <Switch checked={start} onCheckedChange={setStart} /> The bill was made up on this day
-      </Label>
+      <DialogBody>
+        <Field label="Date">{(id) => <DatePicker id={id} today={data.today} value={date} onChange={setDate} />}</Field>
+        <Field label={`Reading, in ${service.unit}`} hint={service.unit === "gal" ? "Whole gallons. If the meter shows thousands, 3083.65 is 3,083,650." : undefined}>
+          {(id) => <Input id={id} inputMode="decimal" autoFocus value={value} onChange={(e) => setValue(e.target.value)} />}
+        </Field>
+        {amount != null && before && amount < before.value && (
+          <p role="alert" className="text-sm text-amber-700 dark:text-amber-400">
+            That’s lower than the reading before it. Is it in thousands?
+          </p>
+        )}
+        <Label className="font-normal">
+          <Switch checked={start} onCheckedChange={setStart} /> The bill was made up on this day
+        </Label>
+      </DialogBody>
       <DialogFooter>
         <Button type="submit" disabled={amount == null || !(amount >= 0) || save.isPending}>
           Save

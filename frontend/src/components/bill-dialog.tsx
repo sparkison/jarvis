@@ -6,7 +6,7 @@ import { parseNumber, validMonth } from "@/lib/input"
 
 import { Field, MonthInput } from "@/components/field"
 import { Button } from "@/components/ui/button"
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
+import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
@@ -23,7 +23,7 @@ export type BillTarget = { serviceId?: number; month?: string; scan?: boolean }
 export function BillDialog({ data, target, onClose }: { data: Overview; target: BillTarget | null; onClose: () => void }) {
   return (
     <Dialog open={!!target} onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="max-h-[92svh] overflow-y-auto sm:max-w-lg">
+      <DialogContent className="sm:max-w-lg">
         {target && <BillForm data={data} target={target} onClose={onClose} />}
       </DialogContent>
     </Dialog>
@@ -145,121 +145,121 @@ function BillForm({ data, target, onClose }: { data: Overview; target: BillTarge
         </DialogTitle>
         <DialogDescription>Read a PDF or photo to fill this in, or type it. Bills are read on your own devices.</DialogDescription>
       </DialogHeader>
-
-      <input
-        ref={file}
-        type="file"
-        accept="application/pdf,image/*"
-        className="hidden"
-        onChange={(e) => {
-          const f = e.target.files?.[0]
-          if (f) scan.mutate(f)
-          e.target.value = ""
-        }}
-      />
-      <Button type="button" variant="outline" className="h-14 border-dashed" autoFocus={target.scan} disabled={scan.isPending} onClick={() => file.current?.click()}>
-        {scan.isPending ? <Loader2 className="animate-spin" /> : <ScanLine />}
-        {scan.isPending ? "Reading the bill…" : draft ? "Read another file" : "Choose a PDF or take a photo"}
-      </Button>
-      {draft && (
-        <p className="text-xs text-muted-foreground">
-          Check these against the bill before saving
-          {draft.period_start && draft.period_end && ` (service ${draft.period_start} to ${draft.period_end})`}. The file is kept with it.
-        </p>
-      )}
-
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-        <Field label="Service">
-          {(id) => (
-            <Select value={serviceId ? String(serviceId) : ""} onValueChange={(v) => setServiceId(Number(v))}>
-              <SelectTrigger id={id} className="w-full">
-                <SelectValue placeholder="Choose" />
-              </SelectTrigger>
-              <SelectContent>
-                {services.map((s) => (
-                  <SelectItem key={s.id} value={String(s.id)}>
-                    {s.name}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          )}
-        </Field>
-        <Field label="Month">{(id) => <MonthInput id={id} value={month} onChange={setMonth} />}</Field>
-        <Field label={`Amount (${data.currency})`}>
-          {(id) => <Input id={id} inputMode="decimal" placeholder="0.00" value={amount} aria-invalid={Number.isNaN(cost)} onChange={(e) => setAmount(e.target.value)} />}
-        </Field>
-        {service?.unit && (
-          <Field label={`Usage (${service.unit})`} hint={service.lag && validMonth(month) ? `Used in ${formatMonth(addMonths(month, -service.lag))}. Optional.` : "Optional."}>
-            {(id) => <Input id={id} inputMode="decimal" value={usage} aria-invalid={Number.isNaN(used)} onChange={(e) => setUsage(e.target.value)} />}
-          </Field>
+      <DialogBody>
+        <input
+          ref={file}
+          type="file"
+          accept="application/pdf,image/*"
+          className="hidden"
+          onChange={(e) => {
+            const f = e.target.files?.[0]
+            if (f) scan.mutate(f)
+            e.target.value = ""
+          }}
+        />
+        <Button type="button" variant="outline" className="h-14 border-dashed" autoFocus={target.scan} disabled={scan.isPending} onClick={() => file.current?.click()}>
+          {scan.isPending ? <Loader2 className="animate-spin" /> : <ScanLine />}
+          {scan.isPending ? "Reading the bill…" : draft ? "Read another file" : "Choose a PDF or take a photo"}
+        </Button>
+        {draft && (
+          <p className="text-xs text-muted-foreground">
+            Check these against the bill before saving
+            {draft.period_start && draft.period_end && ` (service ${draft.period_start} to ${draft.period_end})`}. The file is kept with it.
+          </p>
         )}
-      </div>
-      <Field label="Note">{(id) => <Input id={id} value={note} maxLength={500} onChange={(e) => setNote(e.target.value)} />}</Field>
 
-      {canRepeat && (
-        <div className="flex flex-col gap-3">
-          <Label className="font-normal">
-            <Switch checked={repeat} onCheckedChange={setRepeat} /> Same amount in later months
-          </Label>
-          {repeat && (
-            <Field
-              label="Through"
-              hint={
-                !throughOk
-                  ? `Choose a month after ${formatMonth(month)}, up to ${formatMonth(lastMonth)} and at most ten years on.`
-                  : `Fills ${empty.length} empty ${empty.length === 1 ? "month" : "months"}. Months that already have a bill keep theirs.`
-              }
-            >
-              {(id) => <MonthInput id={id} value={through} onChange={setThrough} />}
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <Field label="Service">
+            {(id) => (
+              <Select value={serviceId ? String(serviceId) : ""} onValueChange={(v) => setServiceId(Number(v))}>
+                <SelectTrigger id={id} className="w-full">
+                  <SelectValue placeholder="Choose" />
+                </SelectTrigger>
+                <SelectContent>
+                  {services.map((s) => (
+                    <SelectItem key={s.id} value={String(s.id)}>
+                      {s.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            )}
+          </Field>
+          <Field label="Month">{(id) => <MonthInput id={id} value={month} onChange={setMonth} />}</Field>
+          <Field label={`Amount (${data.currency})`}>
+            {(id) => <Input id={id} inputMode="decimal" placeholder="0.00" value={amount} aria-invalid={Number.isNaN(cost)} onChange={(e) => setAmount(e.target.value)} />}
+          </Field>
+          {service?.unit && (
+            <Field label={`Usage (${service.unit})`} hint={service.lag && validMonth(month) ? `Used in ${formatMonth(addMonths(month, -service.lag))}. Optional.` : "Optional."}>
+              {(id) => <Input id={id} inputMode="decimal" value={usage} aria-invalid={Number.isNaN(used)} onChange={(e) => setUsage(e.target.value)} />}
             </Field>
           )}
         </div>
-      )}
+        <Field label="Note">{(id) => <Input id={id} value={note} maxLength={500} onChange={(e) => setNote(e.target.value)} />}</Field>
 
-      {service && rates && validMonth(month) && (
-        <div className="flex flex-col gap-2 rounded-lg border p-3 text-xs">
-          <p className="text-muted-foreground">
-            With every charge that follows usage counted in, a {service.unit} costs {data.currency}
-            {rates.per_unit.toFixed(4)}. Another {formatMoney(rates.fixed, data.currency)} is fixed.
-            {rates.credit > 0 && ` The one-time credit of ${formatMoney(rates.credit, data.currency)} is left out of the rates.`}
+        {canRepeat && (
+          <div className="flex flex-col gap-3">
+            <Label className="font-normal">
+              <Switch checked={repeat} onCheckedChange={setRepeat} /> Same amount in later months
+            </Label>
+            {repeat && (
+              <Field
+                label="Through"
+                hint={
+                  !throughOk
+                    ? `Choose a month after ${formatMonth(month)}, up to ${formatMonth(lastMonth)} and at most ten years on.`
+                    : `Fills ${empty.length} empty ${empty.length === 1 ? "month" : "months"}. Months that already have a bill keep theirs.`
+                }
+              >
+                {(id) => <MonthInput id={id} value={through} onChange={setThrough} />}
+              </Field>
+            )}
+          </div>
+        )}
+
+        {service && rates && validMonth(month) && (
+          <div className="flex flex-col gap-2 rounded-lg border p-3 text-xs">
+            <p className="text-muted-foreground">
+              With every charge that follows usage counted in, a {service.unit} costs {data.currency}
+              {rates.per_unit.toFixed(4)}. Another {formatMoney(rates.fixed, data.currency)} is fixed.
+              {rates.credit > 0 && ` The one-time credit of ${formatMoney(rates.credit, data.currency)} is left out of the rates.`}
+            </p>
+            <details className="text-muted-foreground">
+              <summary className="cursor-pointer">The {lines.length} charges on the bill</summary>
+              <ul className="mt-2 flex flex-col gap-1">
+                {lines.map((l, i) => (
+                  <li key={i} className="flex justify-between gap-3">
+                    <span className="truncate">
+                      {l.name}
+                      {l.kind === "fixed" && " (fixed)"}
+                    </span>
+                    <span className="shrink-0 tabular-nums">
+                      {l.quantity != null && `${formatNumber(l.quantity, 2)} × ${data.currency}${l.rate} = `}
+                      {l.percent != null && `${l.percent}% = `}
+                      {formatMoney(l.amount, data.currency)}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </details>
+            <Label className="text-sm font-normal">
+              <Switch checked={saveRates} onCheckedChange={setSaveRates} /> Save as the rates from {formatMonth(addMonths(month, -service.lag))} on
+            </Label>
+          </div>
+        )}
+        {existing?.file && (
+          <a href={`api/bills/${existing.id}/file`} target="_blank" rel="noreferrer" className="flex items-center gap-2 text-sm underline underline-offset-4">
+            <FileText className="size-4" /> Open the attached bill
+          </a>
+        )}
+        {taken && (
+          <p role="alert" className={blocked ? "text-sm text-destructive" : "text-sm text-muted-foreground"}>
+            {blocked
+              ? `${service?.name} already has a bill for ${formatMonth(month)}, of ${formatMoney(taken.amount, data.currency)}. Delete that one first.`
+              : `${service?.name} for ${formatMonth(month)} is already entered as ${formatMoney(taken.amount, data.currency)}. Saving updates it.`}
           </p>
-          <details className="text-muted-foreground">
-            <summary className="cursor-pointer">The {lines.length} charges on the bill</summary>
-            <ul className="mt-2 flex flex-col gap-1">
-              {lines.map((l, i) => (
-                <li key={i} className="flex justify-between gap-3">
-                  <span className="truncate">
-                    {l.name}
-                    {l.kind === "fixed" && " (fixed)"}
-                  </span>
-                  <span className="shrink-0 tabular-nums">
-                    {l.quantity != null && `${formatNumber(l.quantity, 2)} × ${data.currency}${l.rate} = `}
-                    {l.percent != null && `${l.percent}% = `}
-                    {formatMoney(l.amount, data.currency)}
-                  </span>
-                </li>
-              ))}
-            </ul>
-          </details>
-          <Label className="text-sm font-normal">
-            <Switch checked={saveRates} onCheckedChange={setSaveRates} /> Save as the rates from {formatMonth(addMonths(month, -service.lag))} on
-          </Label>
-        </div>
-      )}
-      {existing?.file && (
-        <a href={`api/bills/${existing.id}/file`} target="_blank" rel="noreferrer" className="flex items-center gap-2 text-sm underline underline-offset-4">
-          <FileText className="size-4" /> Open the attached bill
-        </a>
-      )}
-      {taken && (
-        <p role="alert" className={blocked ? "text-sm text-destructive" : "text-sm text-muted-foreground"}>
-          {blocked
-            ? `${service?.name} already has a bill for ${formatMonth(month)}, of ${formatMoney(taken.amount, data.currency)}. Delete that one first.`
-            : `${service?.name} for ${formatMonth(month)} is already entered as ${formatMoney(taken.amount, data.currency)}. Saving updates it.`}
-        </p>
-      )}
-
+        )}
+      </DialogBody>
       <DialogFooter>
         {existing && (
           <Button type="button" variant="destructive" className="sm:mr-auto" disabled={remove.isPending} onClick={() => remove.mutate(undefined)}>

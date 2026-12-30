@@ -7,7 +7,7 @@ import { Field } from "@/components/field"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
+import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
 import { useChange, useHouseholds } from "@/hooks/use-data"
 import { api, type Household, type Place } from "@/lib/api"
@@ -55,7 +55,7 @@ export function HouseholdsCard({ current, onSwitch }: { current: number; onSwitc
         </ul>
       </CardContent>
       <Dialog open={!!editing} onOpenChange={(open) => !open && setEditing(null)}>
-        <DialogContent className="max-h-[92svh] overflow-y-auto sm:max-w-md">
+        <DialogContent className="sm:max-w-md">
           {editing && (
             <HouseholdForm
               household={editing === "new" ? null : editing}
@@ -110,7 +110,9 @@ function HouseholdForm({
           <DialogTitle>Delete {household.name}?</DialogTitle>
           <DialogDescription>All its bills, attached files, usage, rates and meter readings are deleted with it. This can’t be undone.</DialogDescription>
         </DialogHeader>
-        <Field label={`Type “${household.name}” to confirm`}>{(id) => <Input id={id} autoFocus autoComplete="off" value={typed} onChange={(e) => setTyped(e.target.value)} />}</Field>
+        <DialogBody>
+          <Field label={`Type “${household.name}” to confirm`}>{(id) => <Input id={id} autoFocus autoComplete="off" value={typed} onChange={(e) => setTyped(e.target.value)} />}</Field>
+        </DialogBody>
         <DialogFooter>
           <Button type="button" variant="outline" onClick={() => setRemoving(false)}>
             Keep it
@@ -134,12 +136,14 @@ function HouseholdForm({
         <DialogTitle>{household ? `Edit ${household.name}` : "Add a household"}</DialogTitle>
         <DialogDescription>{household ? "Shown at the top of the dashboard." : "It starts with the usual services and no bills."}</DialogDescription>
       </DialogHeader>
-      <Field label="Name" hint="An address, or something like “Mom’s house”.">
-        {(id) => <Input id={id} maxLength={200} value={h.name} onChange={(e) => set({ name: e.target.value })} />}
-      </Field>
-      <Field label="Description">{(id) => <Input id={id} maxLength={200} placeholder="Optional" value={h.description} onChange={(e) => set({ description: e.target.value })} />}</Field>
-      <PlaceField place={h.place} onChange={(place) => set({ place })} />
-      <Field label="Currency symbol">{(id) => <Input id={id} className="w-20" maxLength={4} value={h.currency} onChange={(e) => set({ currency: e.target.value })} />}</Field>
+      <DialogBody>
+        <Field label="Name" hint="An address, or something like “Mom’s house”.">
+          {(id) => <Input id={id} maxLength={200} value={h.name} onChange={(e) => set({ name: e.target.value })} />}
+        </Field>
+        <Field label="Description">{(id) => <Input id={id} maxLength={200} placeholder="Optional" value={h.description} onChange={(e) => set({ description: e.target.value })} />}</Field>
+        <PlaceField place={h.place} onChange={(place) => set({ place })} />
+        <Field label="Currency symbol">{(id) => <Input id={id} className="w-20" maxLength={4} value={h.currency} onChange={(e) => set({ currency: e.target.value })} />}</Field>
+      </DialogBody>
       <DialogFooter>
         {household && removable && (
           <Button type="button" variant="destructive" className="sm:mr-auto" onClick={() => setRemoving(true)}>

@@ -7,7 +7,7 @@ import { KindIcon } from "@/components/kind-icon"
 import { Stat } from "@/components/stat"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
+import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Textarea } from "@/components/ui/textarea"
@@ -238,7 +238,9 @@ function NoteForm({ household, month, text, onClose }: { household: number; mont
         <DialogTitle>{formatMonth(month, "long")}</DialogTitle>
         <DialogDescription>What was different this month? It shows up on the chart.</DialogDescription>
       </DialogHeader>
-      <Textarea aria-label="Note" placeholder="Sprinklers on, guests for two weeks…" maxLength={500} value={value} onChange={(e) => setValue(e.target.value)} />
+      <DialogBody>
+        <Textarea aria-label="Note" placeholder="Sprinklers on, guests for two weeks…" maxLength={500} value={value} onChange={(e) => setValue(e.target.value)} />
+      </DialogBody>
       <DialogFooter>
         <Button type="submit" disabled={save.isPending}>
           Save
